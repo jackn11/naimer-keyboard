@@ -28,7 +28,7 @@ It is for English text, on a Mac with Apple silicon and macOS 14 or later.
 - To type a letter exactly, press its own key (`e` for e).
 - Space, Return, Backspace, Caps Lock, digits and the other signs work as normal (Backspace with one exception, in [Typing](docs/TYPING.md)).
 - **26 keys:** tap the right Option key three times quickly to type with every letter on its own key, as on any keyboard. The keyboard then only corrects your typos. Three more taps bring the ten keys back.
-- `naimer-keyboard hand right | left | both`: type with one hand. Each key of that half also stands for its mirror key (j or f, u or r), and the keyboard picks which. With the ten keys, three quick taps of one Shift key do the same for that hand until you press a key of the other half.
+- `naimer-keyboard hand right | left | both`: type with one hand. Each key of that half also stands for its mirror key (j or f, u or r), and the keyboard picks which. With the ten keys, three quick taps of one Shift key do the same for that hand until you press a key of the other half, and the keyboard also switches by itself when you type with one hand (`defaults write com.jacknaimer.naimer-keyboard autoHand -bool false` turns that off, from the next time you switch the keyboard on).
 
 ## Privacy
 

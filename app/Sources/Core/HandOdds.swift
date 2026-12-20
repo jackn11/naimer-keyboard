@@ -1,5 +1,5 @@
-// One hand recognised by itself from the keys typed since the last key of the other half: off unless the setting
-// autoHand is on; its counts (four numbers) are kept in the app's own settings then.
+// One hand recognised by itself from the keys typed since the last key of the other half: on unless the setting
+// autoHand is off; its counts (four numbers) are kept in the app's own settings then.
 import Foundation
 
 struct HandOdds {

@@ -443,7 +443,7 @@ final class Engine {
         guard t.start() else { return false }
         tap = t
         let ah = UserDefaults.standard
-        alone.odds.on = ah.bool(forKey: "autoHand")
+        alone.odds.on = ah.object(forKey: "autoHand") == nil || ah.bool(forKey: "autoHand")
         if alone.odds.on && handCountsKept == nil {
             alone.odds.counts = HandOdds.Counts(kept: Self.keptCounts?.array(forKey: "autoHand") as? [Int]) ?? .start
             handCountsKept = alone.odds.counts
