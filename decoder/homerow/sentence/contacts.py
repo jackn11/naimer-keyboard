@@ -339,20 +339,42 @@ class People:
                 continue
             names = self.have + tuple(new)
             J = Read(i, key, S0, live.fr, names, {k for x in new for y in x.split() for k in [keys_of(y)] if k}, len(self.have))
-            J.gen = named(live, S0, *self.text(live, names, w))
+            J.gen = named(live, S0, *self.text(live, names, w, S0))
             return J
         return None
 
-    def text(self, live, names, w):
+    def standing(self, live, S0):
+        c = getattr(S0, 'cache', None)
+        names = tuple(getattr(c, 'names', ()) or ())
+        if not names:
+            return ()
+        who = tuple(live.tok.encode(getattr(live.fr, 'who', ''), add_special_tokens=False).ids)
+        if who and names[-len(who):] == who:
+            names = names[:-len(who)]
+        before = tuple(getattr(c, 'lines', ()) or ())
+        n = sum((len(p) for _, p in before))
+        if tuple((x for _, p in before for x in p)) != names[:n]:
+            before, n = ((), 0)
+        return tuple(((h, p) for h, p in before + ((getattr(c, 'head', None), names[n:]),) if h != self.HEAD and p))
+
+    def text(self, live, names, w, S0=None):
         enc = lambda s: list(live.tok.encode(s, add_special_tokens=False).ids)
         end = enc(getattr(live.fr, 'who', ''))
         own = ('' if self.lead is None else self.lead) + JOIN.join(names) + TAIL
-        if not self.first:
-            return (enc((self.HEAD if self.lead is None else '') + own) + end, None)
-        up = self.form('a', w) == 'A'
-        P = self.pre.get(up)
+        other = self.standing(live, S0)
+        up = self.form('a', w) == 'A' if self.first else None
+        P = self.pre.get((other, up))
         if P is None or P[2] is not live.fr or P[3] != live.fr.P:
-            P = self.pre[up] = (Cache.after(live.w, live.fr), enc(self.HEAD + JOIN.join(dict.fromkeys((self.form(x, w) for x in self.first)))), live.fr, live.fr.P)
+            C = Cache.after(live.w, live.fr)
+            C.lines, C.head = (other, self.HEAD)
+            start = [x for _, p in other for x in p]
+            if self.first:
+                start += enc(self.HEAD + JOIN.join(dict.fromkeys((self.form(x, w) for x in self.first))))
+            P = (C, start, live.fr, live.fr.P)
+            self.pre = {k: v for k, v in self.pre.items() if k[0] == other}
+            self.pre[other, up] = P
+        if not self.first:
+            return (enc((self.HEAD if self.lead is None else '') + own) + end, P[:2])
         return (enc((JOIN if self.lead is None else TAIL) + own) + end, P[:2])
 
     def idle(self, e, first):

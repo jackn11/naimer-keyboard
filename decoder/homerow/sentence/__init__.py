@@ -283,6 +283,7 @@ class Engine:
     spelled = None
     people = None
     hosts = None
+    emails = None
     fill = False
     mine = 0
     block = ()
@@ -1007,9 +1008,19 @@ def slip_table(S, R, here, scale, cscale, spell):
 
 def memory_setting():
     raw = (os.environ.get('HOMEROW_SENT_MEMORY') or '').strip()
-    if not raw or raw in ('0', 'off', 'none', 'null', '[]'):
+    if not raw or raw.lower() in ('0', 'off', 'none', 'null', '[]'):
         return None
-    return MEMORY if raw == 'default' else json.loads(raw)
+    if raw.lower() == 'default':
+        return MEMORY
+    try:
+        ms = json.loads(raw)
+        num = lambda x: isinstance(x, (int, float)) and (not isinstance(x, bool)) and math.isfinite(x)
+        if not (isinstance(ms, list) and len(ms) in (3, 4) and num(ms[0]) and all((isinstance(x, list) and x and (len(x) == len(ms[1])) and all(map(num, x)) for x in ms[1:]))):
+            raise ValueError("not the memory's settings")
+    except ValueError as e:
+        off('memory setting', e)
+        return None
+    return ms
 WORDS = (8.0, 3.0, 0.0)
 
 def words_setting():
@@ -1202,8 +1213,12 @@ def open_engine():
         from homerow.sentence import hosts as HS
         domains = [d for d in (_part('domains', HS.listed, p) for p in _files('HOMEROW_DOMAINS')) if d is not None]
         e.hosts = _part('hosts', HS.load, os.environ['HOMEROW_SENT_HOSTS'], domains)
-        if e.hosts is not None:
-            e.people = e.hosts if e.people is None else HS.Lists(e.people, e.hosts)
+    lists = [x for x in (e.people, e.hosts, e.emails) if x is not None]
+    if len(lists) > 1:
+        from homerow.sentence import hosts as HS
+        e.people = HS.Lists(*lists)
+    elif lists:
+        e.people = lists[0]
     e.given = given
     e.lines_given = len(recs)
     e.reply_live = rlive and reply is not None

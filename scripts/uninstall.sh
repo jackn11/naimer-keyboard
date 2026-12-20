@@ -16,8 +16,10 @@ unload_agent "$APP_AGENT"
 pkill -f "$EXE_RE" 2>/dev/null
 # while the app is still there: tccutil refuses a bundle id it cannot find
 tccutil reset Accessibility "$BUNDLE_ID" >/dev/null 2>&1
+# both of the app's preference domains: its settings, and the four counts it keeps once autoHand is on (PRIVACY.md)
 defaults delete "$BUNDLE_ID" >/dev/null 2>&1
-rm -f "$HOME/Library/Preferences/$BUNDLE_ID.plist"
+defaults delete "$BUNDLE_ID.counts" >/dev/null 2>&1
+rm -f "$HOME/Library/Preferences/$BUNDLE_ID.plist" "$HOME/Library/Preferences/$BUNDLE_ID.counts.plist"
 if [[ $(readlink "$HOME/.local/bin/$CMD" 2>/dev/null) == "$SUPPORT/"* ]]; then rm -f "$HOME/.local/bin/$CMD"; fi
 rm -rf "$APP" "$APP.old" "$SUPPORT" "$LOGS"
 say "Naimer Keyboard is removed, with everything it kept on this Mac."

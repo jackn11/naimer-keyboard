@@ -1,5 +1,5 @@
-# The file that keeps your own slip rates between runs (slips.json in the keyboard's folder, while learning is on): about
-# 90 pairs of counts and the file's version, nothing else.
+# The file that keeps your own slip rates between runs (slips.json in the keyboard's folder, while learning is on): a few
+# hundred counts and the file's version, nothing else.
 import json
 import os
 import sys

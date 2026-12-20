@@ -120,7 +120,7 @@ case "${1:-status}" in
                 f="$SUPPORT/typed.jsonl"
                 if [[ -f $SUPPORT/learning-off ]]; then say "Learning is off."; else say "Learning is on."; fi
                 if [[ -s $SUPPORT/slips.json ]]; then
-                    say "Your slip rates: about 90 pairs of counts, in $SUPPORT/slips.json"
+                    say "Your slip rates: a few hundred counts (numbers only, no text), in $SUPPORT/slips.json"
                 fi
                 if [[ ! -s $f ]]; then say "No lines are kept ($f does not exist yet)."; exit 0; fi
                 say "Kept: $(wc -l < "$f" | tr -d ' ') lines, $(du -h "$f" | cut -f1 | tr -d ' '), in $f"

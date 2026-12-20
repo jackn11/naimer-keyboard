@@ -12,7 +12,7 @@ AFTER = CT.keys_of('/')
 
 def setting(value):
     value = value.strip()
-    if value in ('', '0'):
+    if value.lower() in ('', '0', 'off', 'none', 'false'):
         return None
     opt = dict(most=MOST, ahead=AHEAD, first=FIRST)
     for x in value.split(';'):

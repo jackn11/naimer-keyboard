@@ -1,6 +1,7 @@
 # What a word's keys may have been meant as, each reading with log P(keys typed | keys meant), from sliptab.json.
 import math
 KINDS = ('sub-near', 'sub-far', 'del', 'del-double', 'dbl', 'stray-near', 'stray-far', 'swap')
+ONE = lambda kc, q: 1.0
 PART = 16
 SUBK = (tuple(('1%d' % a for a in range(32))), tuple(('0%d' % a for a in range(32))))
 DELK = (tuple(('2%d' % a for a in range(32))), tuple(('3%d' % a for a in range(32))))
@@ -43,6 +44,7 @@ class Tab:
         self.tnear = [frozenset(x) for x in T['near']] if T.get('near') is not None else None
         self.isnear = (lambda a, b: abs(a - b) == 1) if self.tnear is None else lambda a, b: b in self.tnear[a]
         self.marks = (7, 8, 9)
+        self._unseen()
         self.subpl, self.delpl = (T['sub_place'], T['del_place'])
         self.del_double, self.dbl, self.near, self.farr = (T['del_double'], T['dbl'], T['stray_near'], T['stray_far'])
         self.nospace, self.xspace, self.spswap, self.second = (T['nospace'], T['xspace'], T['spswap'], T['second'])
@@ -50,7 +52,24 @@ class Tab:
         self.subnear = [sum((x for b, x in enumerate(r) if self.isnear(a, b))) for a, r in enumerate(self.sub)]
         self.subfar = [sum((x for b, x in enumerate(r) if b != a and (not self.isnear(a, b)))) for a, r in enumerate(self.sub)]
         self.spell = {}
+        self.spelt = {}
         self.space_scale = None
+
+    def _unseen(self):
+        P = self.nplaces
+        seen = [a for a in range(P) if sum(self.sub[a]) > 0]
+        if not seen or len(seen) == P:
+            return
+        mean = lambda xs: sum(xs) / len(xs) if xs else 0.0
+        near = mean([self.sub[a][b] for a in seen for b in range(P) if b != a and self.isnear(a, b)])
+        far = mean([self.sub[a][b] for a in seen for b in range(P) if b != a and (not self.isnear(a, b))])
+        dl = mean([self.dl[a] for a in seen if self.dl[a] > 0])
+        self.sub, self.dl = ([list(r) for r in self.sub], list(self.dl))
+        for a in range(P):
+            if a not in seen:
+                self.sub[a] = [0.0 if b == a else near if self.isnear(a, b) else far for b in range(P)]
+                if self.dl[a] <= 0:
+                    self.dl[a] = dl
 
     @property
     def version(self):
@@ -160,36 +179,8 @@ class Tab:
             if i + 1 < n and kid[i + 1] >= 0 and (kid[i + 1] != b):
                 add(it[:i] + bytes([it[i + 1], it[i]]) + it[i + 2:], s * self.swap[kid[i + 1]][b])
             if n > 1:
-                if i and kid[i - 1] == b:
-                    continue
-                if i + 1 < n and kid[i + 1] == b:
-                    m = 1
-                    while i + m < n and kid[i + m] == b:
-                        m += 1
-                    add(it[:i] + it[i + 1:], s * self.dbl * (m - 1))
-                else:
-                    p = kid[i - 1] if i else None
-                    q = kid[i + 1] if i + 1 < n else None
-                    near, far = self._gap_keys(p, q)
-                    if b in near:
-                        add(it[:i] + it[i + 1:], s * self.near / len(near))
-                    elif b in far:
-                        add(it[:i] + it[i + 1:], s * self.farr / len(far))
-        for j in range(n + 1):
-            left = kid[j - 1] if j else -2
-            right = kid[j] if j < n else -2
-            for k in range(self.nplaces):
-                if left == k:
-                    continue
-                if right == k:
-                    m = 1
-                    while j + m < n and kid[j + m] == k:
-                        m += 1
-                    p = s * self.del_double * m
-                else:
-                    p = s * self.dl[k] * self.delpl['first' if j == 0 else 'last' if j == n else 'mid']
-                for sh in (0, 1) if caps or j == 0 else (0,):
-                    add(it[:j] + bytes([K0 + 2 * k + sh]) + it[j:], p)
+                self._too_many(it, kid, i, add, ONE)
+        self._missed(it, kid, add, caps, ONE)
         for m in range(min(4, n) if self.spell else 0):
             if m and kid[n - m] not in self.marks:
                 break
@@ -200,6 +191,50 @@ class Tab:
                 add(bytes(c) + it[n - m:], r)
         out.pop(it, None)
         return out
+
+    def _too_many(self, it, kid, i, add, fac):
+        n, s, b = (len(it), self.scale, kid[i])
+        if i and it[i - 1] == it[i]:
+            return
+        if i + 1 < n and it[i + 1] == it[i]:
+            m = 1
+            while i + m < n and it[i + m] == it[i]:
+                m += 1
+            r = i
+            while r and kid[r - 1] == b:
+                r -= 1
+            add(it[:i] + it[i + 1:], s * self.dbl * (m - 1) * fac('4%d' % b, r))
+        elif not (i and kid[i - 1] == b or (i + 1 < n and kid[i + 1] == b)):
+            p = kid[i - 1] if i else None
+            q = kid[i + 1] if i + 1 < n else None
+            near, far = self._gap_keys(p, q)
+            if b in near:
+                add(it[:i] + it[i + 1:], s * self.near / len(near) * fac('5%d' % b, i))
+            elif b in far:
+                add(it[:i] + it[i + 1:], s * self.farr / len(far) * fac('6%d' % b, i))
+
+    def _missed(self, it, kid, add, caps, fac):
+        K0, n, s = (self.KEY0, len(it), self.scale)
+        for j in range(n + 1):
+            dp = self.delpl['first' if j == 0 else 'last' if j == n else 'mid']
+            for k in range(self.nplaces):
+                r = j
+                while r and kid[r - 1] == k:
+                    r -= 1
+                for sh in (0, 1) if caps or j == 0 else (0,):
+                    c = K0 + 2 * k + sh
+                    if j and it[j - 1] == c:
+                        continue
+                    e = j
+                    while e < n and it[e] == c:
+                        e += 1
+                    p = 0.0
+                    for q in range(j, e + 1):
+                        if q < n and kid[q] == k:
+                            p += self.del_double * fac(DELK[1][k], r)
+                        elif q == j and (not (j and kid[j - 1] == k)):
+                            p += self.dl[k] * dp * fac(DELK[0][k], j)
+                    add(it[:j] + bytes([c]) + it[j:], s * p)
 
     def _one_p(self, it):
         P = self.person
@@ -214,6 +249,10 @@ class Tab:
         def add(code, p):
             if p > 0:
                 out[code] = out.get(code, 0.0) + p
+
+        def fac(kc, q):
+            v = memo.get(kc + cx[q])
+            return v if v is not None else f(kc, cx[q])
         caps = any((k >= 0 and (t - K0) % 2 for t, k in zip(it, kid)))
         for i in range(n):
             b = kid[i]
@@ -230,40 +269,8 @@ class Tab:
             if i + 1 < n and kid[i + 1] >= 0 and (kid[i + 1] != b):
                 add(it[:i] + bytes([it[i + 1], it[i]]) + it[i + 2:], s * self.swap[kid[i + 1]][b] * f('7%d' % kid[i + 1], c))
             if n > 1:
-                if i and kid[i - 1] == b:
-                    continue
-                if i + 1 < n and kid[i + 1] == b:
-                    m = 1
-                    while i + m < n and kid[i + m] == b:
-                        m += 1
-                    add(it[:i] + it[i + 1:], s * self.dbl * (m - 1) * f('4%d' % b, c))
-                else:
-                    p = kid[i - 1] if i else None
-                    q = kid[i + 1] if i + 1 < n else None
-                    near, far = self._gap_keys(p, q)
-                    if b in near:
-                        add(it[:i] + it[i + 1:], s * self.near / len(near) * f('5%d' % b, c))
-                    elif b in far:
-                        add(it[:i] + it[i + 1:], s * self.farr / len(far) * f('6%d' % b, c))
-        for j in range(n + 1):
-            left = kid[j - 1] if j else -2
-            right = kid[j] if j < n else -2
-            c = cx[j]
-            dp = self.delpl['first' if j == 0 else 'last' if j == n else 'mid']
-            for k in range(self.nplaces):
-                if left == k:
-                    continue
-                if right == k:
-                    m = 1
-                    while j + m < n and kid[j + m] == k:
-                        m += 1
-                    v = memo.get(DELK[1][k] + c)
-                    p = s * self.del_double * m * (v if v is not None else f(DELK[1][k], c))
-                else:
-                    v = memo.get(DELK[0][k] + c)
-                    p = s * self.dl[k] * dp * (v if v is not None else f(DELK[0][k], c))
-                for sh in (0, 1) if caps or j == 0 else (0,):
-                    add(it[:j] + bytes([K0 + 2 * k + sh]) + it[j:], p)
+                self._too_many(it, kid, i, add, fac)
+        self._missed(it, kid, add, caps, fac)
         for m in range(min(4, n) if self.spell else 0):
             if m and kid[n - m] not in self.marks:
                 break
@@ -281,8 +288,24 @@ class Tab:
             if m and all((c in col for c in m)):
                 for w, r in q:
                     if r > 0 and w and all((c in col or c == "'" for c in w)):
-                        self.spell.setdefault(bytes((col[c] for c in m)), []).append((bytes((self.KEY0 + 2 * col[c] if c in col else ap for c in w)), r))
+                        code = bytes((self.KEY0 + 2 * col[c] if c in col else ap for c in w))
+                        self.spell.setdefault(bytes((col[c] for c in m)), []).append((code, r))
+                        if code != bytes((self.KEY0 + 2 * col[c] for c in m)):
+                            self.spelt[code] = self.spelt.get(code, 0.0) + r
         self._version += ' spell%d' % len(self.spell)
+
+    def spelt_share(self, it):
+        if not self.spelt or not it:
+            return 0.0
+        K0, n = (self.KEY0, len(it))
+        first = it[0] - (it[0] - K0) % 2 if K0 <= it[0] < self.KNOWN else it[0]
+        out = 0.0
+        for m in range(min(4, n)):
+            if m and (not (K0 <= it[n - m] < self.KNOWN and (it[n - m] - K0) // 2 in self.marks)):
+                break
+            if n - m:
+                out += self.spelt.get(bytes([first]) + it[1:n - m], 0.0)
+        return out
 
     def readings(self, it, slip=None, maxslip=None, exact=False):
         it = bytes(it)
@@ -290,9 +313,10 @@ class Tab:
         off = self.scale <= 0 or (slip is not None and slip.get('rate', 1) <= 0)
         if off or not 0 < n <= (maxslip or self.maxslip) or (not any((k >= 0 for k in self._kid(it)))):
             return [(it, 0.0)]
+        e = math.log1p(-min(0.9, self.mass(it) + self.spelt_share(it)))
         if exact:
-            return [(it, math.log1p(-self.mass(it)))]
-        return [(it, math.log1p(-self.mass(it)))] + [(c, math.log(p)) for c, p in self._one(it).items()]
+            return [(it, e)]
+        return [(it, e)] + [(c, math.log(p)) for c, p in self._one(it).items()]
 
     def split_readings(self, it, slip=None):
         it = bytes(it)

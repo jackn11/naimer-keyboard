@@ -212,6 +212,7 @@ class CtxTab(ST.Tab):
             else:
                 for b in C.mirror[a]:
                     self.share[a][b] = 1.0 / len(C.mirror[a])
+        self.mirrored = tuple((True for _ in range(P))) if C.rel is None else tuple((bool(C.mirror[a]) for a in range(P)))
         self.which = which if C.rel is None else None
         if self.which is not None:
             self.share = [list(r) for r in self.which.share]
@@ -315,12 +316,15 @@ class CtxTab(ST.Tab):
         PS = self._places(B, L, padded, n)
         for i, a in enumerate(kid):
             if a < 0:
+                r = self._rp(0, self.C.end, 4, PS[i])
+                self._ins_events(out, i, r, {kid[i - 1]} if i and kid[i - 1] >= 0 else set(), sc, own)
                 continue
             dn = 1 if i + 1 < n and kid[i + 1] == a else 0
             r = self._rp(dn, a, place(i, n), PS[i])
             ca = str(a)
             out.append((i, '0' + ca, r[SUBN]))
-            out.append((i, '1' + ca, r[SUBM] + r[SUBF] if own is None else r[SUBM] * own.fm[a] + r[SUBF] * own.ff[a]))
+            sm = r[SUBM] if self.mirrored[a] else 0.0
+            out.append((i, '1' + ca, sm + r[SUBF] if own is None else sm * own.fm[a] + r[SUBF] * own.ff[a]))
             if n > 1:
                 out.append((i, '2' + ca, r[DEL]))
                 out.append((i, '3' + ca, r[DELD]))
@@ -499,67 +503,66 @@ class CtxTab(ST.Tab):
                     q *= pf('7%d' % nxt, cx[i])
                 add(it[:i] + bytes([it[i + 1], it[i]]) + it[i + 2:], s * q)
             if n > 1:
-                if i and kid[i - 1] == b:
-                    continue
                 nm = n - 1
-                if nxt == b:
-                    dn = 1 if i + 2 < n and kid[i + 2] == b else 0
-                    r = rp(dn, b, place(i, nm), PS[i])
-                    nb = {b} | ({kid[i - 1]} if i and kid[i - 1] >= 0 else set())
-                    q = (r[INSD] * f[INSD] + (r[INSSC] * f[INSSC] if sc else 0.0)) / len(nb)
-                    if Y is not None:
-                        q *= Y[4][min(ym, n - 1 - i)]
-                    if P is not None:
-                        q *= pf('4%d' % b, cx[i])
+                prev = kid[i - 1] if i else -1
+                if nxt >= 0:
+                    col, pl2 = (nxt, place(i, nm))
+                    dn = 1 if i + 2 < n and kid[i + 2] == nxt else 0
                 else:
-                    if nxt >= 0:
-                        col, pl2 = (nxt, place(i, nm))
-                        dn = 1 if i + 2 < n and kid[i + 2] == nxt else 0
-                    else:
-                        col, pl2, dn = (END_, 4, 0)
-                    r = rp(dn, col, pl2, PS[i])
-                    nb = {x for x in (kid[i - 1] if i else -1, nxt) if x >= 0}
-                    D, N, M, F_ = insf(nb)
-                    if own is not None and (b in N or b in F_):
-                        g, kd = (2, INSN) if b in N else (3, INSF)
-                        q, kc = (r[kd] * f[kd] * own.ins(g, tuple(sorted(nb)))[b], '%d%d' % (g + 3, b))
-                    elif b in N:
-                        q, kc = (r[INSN] * f[INSN] / len(N), '5%d' % b)
-                    elif b in M:
-                        q, kc = (r[INSM] * f[INSM] / len(M), '6%d' % b)
-                    elif b in F_:
-                        q, kc = (r[INSF] * f[INSF] / len(F_), '6%d' % b)
-                    else:
-                        q, kc = (0.0, None)
-                    if Y is not None and kc is not None:
-                        q *= Y[int(kc[0])][min(ym, n - 1 - i)]
-                    if P is not None and kc is not None:
-                        q *= pf(kc, cx[i])
+                    col, pl2, dn = (END_, 4, 0)
+                r = rp(dn, col, pl2, PS[i])
+                nb = {x for x in (prev, nxt) if x >= 0}
+                D, N, M, F_ = insf(nb)
+                if b in D:
+                    q, kc = ((r[INSD] * f[INSD] + (r[INSSC] * f[INSSC] if sc else 0.0)) / len(D), '4%d' % b)
+                elif own is not None and (b in N or b in F_):
+                    g, kd = (2, INSN) if b in N else (3, INSF)
+                    q, kc = (r[kd] * f[kd] * own.ins(g, tuple(sorted(nb)))[b], '%d%d' % (g + 3, b))
+                elif b in N:
+                    q, kc = (r[INSN] * f[INSN] / len(N), '5%d' % b)
+                elif b in M:
+                    q, kc = (r[INSM] * f[INSM] / len(M), '6%d' % b)
+                elif b in F_:
+                    q, kc = (r[INSF] * f[INSF] / len(F_), '6%d' % b)
+                else:
+                    q, kc = (0.0, None)
+                if Y is not None and kc is not None:
+                    q *= Y[int(kc[0])][min(ym, n - 1 - i)]
+                if P is not None and kc is not None:
+                    q *= pf(kc, cx[i])
                 add(it[:i] + it[i + 1:], s * q)
-        nm = n + 1
-        for j in range(n + 1):
-            left = kid[j - 1] if j else -2
-            right = kid[j] if j < n else -2
-            f = F[j] if F is not None else ONE
-            pl = place(j, nm)
+        nm, NPL_ = (n + 1, len(places))
+        terms = [None] * (nm * NPL_)
+        for j in range(nm):
             for k in places:
-                if left == k:
-                    continue
-                if right == k:
-                    kd, dn = (DELD, 1)
-                else:
-                    kd, dn = (DEL, 0)
-                r = rp(dn, k, pl, PS[j])
-                p = r[kd] * f[kd]
-                if Y is not None:
-                    p *= Y[3 if dn else 2][min(ym, n - j)]
-                if P is not None:
-                    kc = DELK[kd == DELD][k]
-                    v = memo.get(kc + cx[j])
-                    p *= v if v is not None else pf(kc, cx[j])
-                p *= s
                 for sh in (0, 1) if caps or j == 0 else (0,):
-                    add(it[:j] + bytes([K0 + 2 * k + sh]) + it[j:], p)
+                    c = K0 + 2 * k + sh
+                    if j and it[j - 1] == c:
+                        continue
+                    e = j
+                    while e < n and it[e] == c:
+                        e += 1
+                    p = 0.0
+                    for q in range(j, e + 1):
+                        t = terms[q * NPL_ + k]
+                        if t is None:
+                            dn = 1 if q < n and kid[q] == k else 0
+                            r = rp(dn, k, place(q, nm), PS[q])
+                            f = F[q] if F is not None else ONE
+                            a, d = (r[DEL] * f[DEL], r[DELD] * f[DELD])
+                            if Y is not None:
+                                a *= Y[2][min(ym, n - q)]
+                                d *= Y[3][min(ym, n - q)]
+                            if P is not None:
+                                kc = DELK[0][k]
+                                v = memo.get(kc + cx[q])
+                                a *= v if v is not None else pf(kc, cx[q])
+                                kc = DELK[1][k]
+                                v = memo.get(kc + cx[q])
+                                d *= v if v is not None else pf(kc, cx[q])
+                            t = terms[q * NPL_ + k] = (a + d) * s
+                        p += t
+                    add(it[:j] + bytes([c]) + it[j:], p)
         for m in range(min(4, n) if self.spell else 0):
             if m and kid[n - m] not in self.marks:
                 break
@@ -579,7 +582,7 @@ class CtxTab(ST.Tab):
         off = self.scale <= 0 or (slip is not None and slip.get('rate', 1) <= 0)
         if off or not 0 < n <= (maxslip or self.maxslip) or (not any((k >= 0 for k in self._kid(it)))):
             return [(it, 0.0)]
-        e = math.log1p(-self.mass(it, pre, tau))
+        e = math.log1p(-min(0.9, self.mass(it, pre, tau) + self.spelt_share(it)))
         if exact:
             return [(it, e)]
         return [(it, e)] + [(c, math.log(p)) for c, p in self._one(it, pre, tau).items()]

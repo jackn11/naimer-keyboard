@@ -311,6 +311,9 @@ stage_release() {
     req_hash "$SUPPORT/rt/$ver.new/requirements.txt" > "$SUPPORT/rt/$ver.new/.venv"
     rm -rf "$SUPPORT/rt/$ver"
     mv "$SUPPORT/rt/$ver.new" "$SUPPORT/rt/$ver"
+    # a release that waited is staged no more from here on: its app goes now, and should this one stop while its app is
+    # unpacked (a full disk), part of a newer app would be put in place with the older decoder
+    rm -f "$SUPPORT/staged-release"
     rm -rf "$SUPPORT/app-staged"
     mkdir -p "$SUPPORT/app-staged"
     ditto -x -k "$tmp/naimer-keyboard-app.zip" "$SUPPORT/app-staged"
