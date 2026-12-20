@@ -1166,6 +1166,13 @@ def set_waiting(fn):
         return
     LV.WAITING = fn
 
+def after_sleep():
+    if _engine is None or os.environ.get('HOMEROW_SENT_WARM', '1') in ('', '0'):
+        return
+    warm = getattr(_engine, 'warm', None)
+    if warm is not None:
+        warm()
+
 def idle():
     global _sc_idle
     _sc_idle = True

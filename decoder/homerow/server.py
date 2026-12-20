@@ -42,6 +42,20 @@ FILES_MAX, FILE_NAME_CHARS = (200, 255)
 PRELOAD = os.environ.get('HOMEROW_PRELOAD', '1') not in ('', '0')
 PAUSE_WORD = os.environ.get('HOMEROW_SENT_PAUSE', '0') not in ('', '0')
 POLL_MS = float(os.environ.get('HOMEROW_SENT_POLL_MS', '0') or 0)
+
+class Slept:
+    GAP = 30.0
+
+    def __init__(self, wall=time.time, mono=time.monotonic):
+        self.wall, self.mono = (wall, mono)
+        self.at = (wall(), mono())
+
+    def look(self):
+        w, m = (self.wall(), self.mono())
+        (w0, m0), self.at = (self.at, (w, m))
+        return w - w0 - (m - m0) > self.GAP
+SLEEP_LOOK_S = 2.0
+SLEPT = Slept()
 ENTER_AS_SHOWN = os.environ.get('HOMEROW_ENTER_AS_SHOWN', '0') not in ('', '0')
 RUN_NEXT = os.environ.get('HOMEROW_RUN_NEXT', '') not in ('', '0')
 RUN_NEXT_MAX = max(1, int(os.environ.get('HOMEROW_RUN_NEXT_MAX') or 6))
@@ -1008,11 +1022,24 @@ def serve(dec, proto, fd=0, finals=None):
             w = wake() if wake is not None else None
         except Exception:
             w = None
-        if w is not None and fd not in select.select([fd, w], [], [])[0]:
-            try:
-                dec.mod.woken()
-            except Exception:
-                pass
+        woke = False
+        while True:
+            ready = select.select([fd] + ([w] if w is not None else []), [], [], SLEEP_LOOK_S)[0]
+            if fd in ready:
+                break
+            if w is not None and w in ready:
+                try:
+                    dec.mod.woken()
+                except Exception:
+                    pass
+                woke = True
+                break
+            if SLEPT.look():
+                try:
+                    getattr(dec.mod, 'after_sleep', lambda: None)()
+                except Exception:
+                    pass
+        if woke:
             continue
         chunk = os.read(fd, 1 << 16)
         if not chunk:
