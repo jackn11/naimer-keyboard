@@ -192,6 +192,8 @@ class Live(SD.Search):
     _disp_from = None
     offered = None
     _seen = None
+    _owed = None
+    _cut = False
 
     def __init__(self, w, tok, memory=None, beam=4, inner=16, delta=8.0, rate=0.01, keep=64, end=2.0, lam=1.0, rho=0.8, same=1, slip=None, few=4, retry=16.0, limit=None, cut=SD.INF, apart=False):
         SD.Search.__init__(self, tok, w.W['model.embed_tokens.weight'].shape[0], lam=lam, beam=beam, inner=inner, rho=rho, delta=float(delta), same=same, slip=dict(slip) if slip is not None else dict(SD.SLIP, rate=rate), side=1, settle=6, joined=False, few=few, retry=retry, cut=cut, apart=apart)
@@ -973,7 +975,11 @@ class Live(SD.Search):
     def paused(self):
         d = self._disp
         if d is None:
-            return ''
+            if self._owed is None:
+                return ''
+            d = self._owe()
+            if d is None:
+                return None if self._owed is not None else ''
         key, lead, disp, ref, going, seen = d if len(d) > 5 else d + (None,)
         S1 = self.states.get(key)
         if S1 is None:
@@ -1002,15 +1008,40 @@ class Live(SD.Search):
                 g = goes.get(w, 0.0)
                 val[w] = val.get(w, 0.0) + g + max(0.0, mass.get(w, 0.0) - g) * (best[w][1] if w in best else 1.0)
         top = max(((v, w) for w, v in val.items() if w != disp and w in can), default=None, key=lambda x: x[0])
-        return top[1] if top is not None and top[0] > val[disp] else ''
+        if top is not None and top[0] > val[disp]:
+            return top[1]
+        return disp if self._cut and disp != self._last_shown() else ''
+
+    def _last_shown(self):
+        t = self.shown
+        return t[max(t.rfind(' '), t.rfind('\n')) + 1:]
+
+    def _owe(self):
+        o = self._owed
+        if o is None or self.job is not None or self._turn is not None:
+            return None
+        key, want, sep, nd = o
+        done = want[:nd]
+        S0 = self._onward(self.state(done), sep)
+        text = self.pick(S0, sep).text
+        self._going, self._seen = (0.0, None)
+        disp = self._shown(S0, want, nd)
+        self._owed = None
+        if disp is None:
+            return None
+        self._disp = (key, text + (sep if text or sep == '\n' else ''), disp, S0.pool[0].b, self._going, self._seen)
+        self._disp_from, self._cut = (S0, True)
+        return self._disp
 
     def paused_line(self):
         B, L = (self.back, self._line)
-        if B is None or L is None or L[4] or (self._disp is None):
+        if B is None or L is None or L[4] or (self._disp is None and self._owed is None):
             return []
         key, want = (L[0], L[1])
         if self.job is not None or self._turn is not None or key not in self.states or B.busy(self.states[key]):
             return None
+        if self._disp is None and self._owe() is None:
+            return None if self._owed is not None else []
         sep = want[-1][0]
         S0 = self._onward(self.state(want[:-1]), sep)
         if S0 is not self._disp_from:
@@ -1038,6 +1069,9 @@ class Live(SD.Search):
             val[w] = val.get(w, 0.0) + g + max(0.0, mass.get(w, 0.0) - g) * (best[w][2] if w in best else 1.0)
         w = max(val, key=val.get)
         if w not in best or (w == disp and 2 * done < val[disp]):
+            if self._cut:
+                ws = self.pick(S0, sep).ws
+                return list(ws) + [disp] if ws is not None and len(ws) == len(want) - 1 else []
             return []
         return list(best[w][1].ws)
 
@@ -1310,8 +1344,11 @@ class Live(SD.Search):
         text = self.pick(S0, done[len(done) - self.short][0] if self.short else sep).text
         before = self._before(done, sep, text) if self.back is not None else text
         self._disp = self._disp_from = None
+        self._owed, self._cut = (None, False)
         if self.short:
             text = self._rest(text, ws, len(done) - self.short) if self._at_space is None else self._rest(before, ws, len(done))
+            if cur:
+                self._owed = (self._k(want), want, sep, len(done))
         elif cur:
             self._going, self._seen = (0.0, None)
             disp = self._shown(S0, want, len(done))
@@ -1335,7 +1372,7 @@ class Live(SD.Search):
         self.typed, self.shown = (list(codes), text)
         self._plan(want)
         if self.back is not None:
-            self._line = (self._k(want), want, sep if not cur and sep else ' ', len(self.pinned_words()), not cur) if len(want) > 1 and (not self.short) else None
+            self._line = (self._k(want), want, sep if not cur and sep else ' ', len(self.pinned_words()), not cur) if len(want) > 1 and (not self.short or self._owed is not None) else None
             if self._turn is not None and (self._line is None or self._line[0][:len(self._turn[0])] != self._turn[0]):
                 self._turn = None
         return text

@@ -275,6 +275,7 @@ class Front:
 
 class Cache:
     fixed = None
+    names = ()
 
     def __init__(self, w, dev=None, dt=None):
         self.w = w

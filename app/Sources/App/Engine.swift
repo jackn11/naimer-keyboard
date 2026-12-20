@@ -349,6 +349,10 @@ final class Engine {
         }
         typist.onCorrection = { [weak self] d, t in
             guard let self, let tap = self.tap else { return false }
+            guard tap.isRunning else {
+                self.count("change-dropped-tap-off")
+                return false
+            }
             guard self.authReason() == nil else {
                 self.count("change-dropped-auth")
                 return false
@@ -362,7 +366,7 @@ final class Engine {
         }
         typist.keepLine = { [weak self] in self.map { $0.linePrivacy.kept($0.focus.windowOrdinary) } ?? false }
         typist.mayCorrect = { [weak self] in
-            guard let self, self.tap != nil, self.authReason() == nil else { return false }
+            guard let self, self.tap?.isRunning == true, self.authReason() == nil else { return false }
             return self.frontGate.changeAllowed(self.frontNow())
         }
         typist.onLatePick = { [weak self] earlier in
@@ -540,7 +544,7 @@ final class Engine {
         longHoldUp = false
         let pending = checkPending
         let before = typist.screen
-        let allowed = typist.isComposing && frontGate.changeAllowed(frontNow()) && authReason() == nil
+        let allowed = typist.isComposing && tap?.isRunning == true && frontGate.changeAllowed(frontNow()) && authReason() == nil
         if let (d, t) = typist.finishRun(), let tap {
             if !allowed {
                 count("change-dropped-front")
@@ -1325,7 +1329,7 @@ final class Engine {
                                  buttonDown: CGEventSource.buttonState(.combinedSessionState, button: .left),
                                  lastKeyAt: lastKeyAt)
         if field.on != was { count(field.on ? "address-entered" : "address-left") }
-        if b.mark != nil, let tap {
+        if b.mark != nil, let tap, tap.isRunning {
             switch barFocus.markBack(b, composing: typist.isComposing, lastKeyAt: lastKeyAt, ownInFlight: tap.ownInFlight,
                                      buttonDown: CGEventSource.buttonState(.combinedSessionState, button: .left)) {
             case .lookAgain?:
@@ -2111,7 +2115,7 @@ final class Engine {
     }
 
     private func repair(from shown: [Character]) -> Bool {
-        guard let tap, repairs < Self.maxRepairs, field.on && field.spotlight, checkable else { return false }
+        guard let tap, tap.isRunning, repairs < Self.maxRepairs, field.on && field.spotlight, checkable else { return false }
         let model = typist.screen
         let (d, text) = PanelRepair.edit(field: shown, model: model)
         repairs += 1
@@ -2136,7 +2140,7 @@ final class Engine {
         typist.drop()
         edit.end("auth")
         runEnded()
-        guard mayType, let tap, shown > 0 || !typed.isEmpty else { return }
+        guard mayType, let tap, tap.isRunning, shown > 0 || !typed.isEmpty else { return }
         tap.mark = nil
         tap.clearEachBackspace = false
         tap.correct(deleteCount: shown, text: typed)

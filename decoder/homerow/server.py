@@ -18,7 +18,7 @@ def _read_settings():
     path = os.environ.get('HOMEROW_SETTINGS') or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'settings.env')
     try:
         with open(path, encoding='utf-8') as f:
-            lines = f.read(1 << 16).splitlines()
+            lines = f.read().splitlines()
     except (OSError, ValueError):
         return {}
     applied = {}

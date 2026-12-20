@@ -608,7 +608,12 @@ final class Typist {
 
     func endRun() { finish(keep: true) }
 
-    func drop() { finish(keep: false) }
+    func drop() {
+        dropping = true
+        defer { dropping = false }
+        finish(keep: false)
+    }
+    private var dropping = false
 
     var keysAsTyped: String { String(typed.indices.map { shiftedMarks[stamps[$0]] ?? allowed[$0]?.first ?? keyMap($0).own[typed[$0]] ?? Keys.own(typed[$0]) }) }
 
@@ -933,7 +938,7 @@ final class Typist {
                     if line.contains(where: { !$0.isWhitespace }) { sendLearn(line, [], ended: true) }
                 }
             }
-            let kept = holdLearning || heldRun != nil ? decideHeld(runsEnded) : true
+            let kept = dropping ? forgetHeld(runsEnded) : holdLearning || heldRun != nil ? decideHeld(runsEnded) : true
             if onRecord != nil { note(.end, endHow ?? (keep ? "other" : "dropped"), answered: endAnswered) }
             runsEnded += 1
             if keep && kept {
@@ -1926,6 +1931,16 @@ final class Typist {
         heldRun = nil
         if k { h.forEach { $0() } }
         return k
+    }
+
+    private func forgetHeld(_ run: Int) -> Bool {
+        keptRuns[run] = false
+        if keptRuns.count > 16, let old = keptRuns.keys.min() { keptRuns[old] = nil }
+        if heldRun == run {
+            held = []
+            heldRun = nil
+        }
+        return false
     }
 
     private func learnCount(_ name: StaticString) { learnCount(run: runsEnded, name) }
