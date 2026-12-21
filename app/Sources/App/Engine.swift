@@ -424,7 +424,7 @@ final class Engine {
                        },
                        onBreak: { [weak self] reason in self?.breakRun(reason) })
         t.onKeyUp = { [weak self] code, time in self?.keyUp(code, at: time) }
-        t.remap = { [weak self] code, flags in self?.leftReturn(code, flags) }
+        t.remap = { [weak self] code, flags in self?.leftKey(code, flags) }
         CFPreferencesAppSynchronize(kCFPreferencesCurrentApplication)
         let nk = UserDefaults.standard.string(forKey: "nextKey") ?? "shifts"
         nextByShiftsOn = nk != "forward-delete"
@@ -792,12 +792,12 @@ final class Engine {
         shiftEvent(code, down: ShiftPair.isDown(code, flags: flags), at: time)
     }
 
-    static let tildeKey: UInt16 = 50
-    private func leftReturn(_ code: UInt16, _ flags: CGEventFlags) -> UInt16? {
-        guard code == Self.tildeKey, alone.now == .left,
-              flags.intersection([.maskCommand, .maskControl, .maskAlternate]).isEmpty else { return nil }
-        count("left-tilde-return")
-        return Keys.returnKey
+    private func leftKey(_ code: UInt16, _ flags: CGEventFlags) -> UInt16? {
+        guard alone.now == .left,
+              let to = Keys.leftAlone(code, shortcut: !flags.intersection([.maskCommand, .maskControl, .maskAlternate]).isEmpty)
+        else { return nil }
+        count(to == Keys.returnKey ? "left-tab-return" : "left-tilde-tab")
+        return to
     }
 
     private func aloneKey(_ k: TapKey) -> Hand? {

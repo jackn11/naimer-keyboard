@@ -54,6 +54,7 @@ public final class KeyTap {
     public var onKeyUp: ((UInt16, TimeInterval) -> Void)?
     public var onModifier: ((UInt16, UInt64, TimeInterval) -> Void)?
     public var remap: ((UInt16, CGEventFlags) -> UInt16?)?
+    static func canBecome(_ to: UInt16) -> Bool { to == returnKeyCode || to == tabKeyCode }
     public var clearEachBackspace = false
     public var mark: Character?
     public var trusted: () -> Bool = { AXIsProcessTrusted() }
@@ -179,7 +180,7 @@ public final class KeyTap {
         }
         var code = UInt16(truncatingIfNeeded: event.getIntegerValueField(.keyboardEventKeycode))
         if let to = type == .keyUp ? remapped.removeValue(forKey: code)
-            : remapped[code] ?? remap?(code, event.flags).flatMap({ $0 == KeyTap.returnKeyCode ? $0 : nil }) {
+            : remapped[code] ?? remap?(code, event.flags).flatMap({ KeyTap.canBecome($0) ? $0 : nil }) {
             if type == .keyDown { remapped[code] = to }
             KeyTap.become(event, to)
             code = to
@@ -216,6 +217,9 @@ public final class KeyTap {
     static func become(_ event: CGEvent, _ to: UInt16) {
         event.setIntegerValueField(.keyboardEventKeycode, value: Int64(to))
         if to == returnKeyCode { event.keyboardSetUnicodeString(stringLength: 1, unicodeString: [13]) }
+        if to == tabKeyCode {
+            event.keyboardSetUnicodeString(stringLength: 1, unicodeString: [event.flags.contains(.maskShift) ? 25 : 9])
+        }
     }
 
     private func passInOrder(_ event: CGEvent) -> Unmanaged<CGEvent>? {

@@ -28,6 +28,16 @@ enum Keys {
     static let leftShiftBit: UInt64 = 0x2
     static let rightShiftBit: UInt64 = 0x4
     static let returnKey: UInt16 = 36
+    static let tab: UInt16 = 48
+    static let tilde: UInt16 = 50
+    static func leftAlone(_ code: UInt16, shortcut: Bool) -> UInt16? {
+        if shortcut { return nil }
+        switch code {
+        case tab: return returnKey
+        case tilde: return tab
+        default: return nil
+        }
+    }
     static let escape: UInt16 = 53
     static let keypadEnter: UInt16 = 76
     static let space: UInt16 = 49
