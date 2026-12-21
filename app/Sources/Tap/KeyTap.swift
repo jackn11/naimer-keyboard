@@ -180,7 +180,8 @@ public final class KeyTap {
         }
         var code = UInt16(truncatingIfNeeded: event.getIntegerValueField(.keyboardEventKeycode))
         if let to = type == .keyUp ? remapped.removeValue(forKey: code)
-            : remapped[code] ?? remap?(code, event.flags).flatMap({ KeyTap.canBecome($0) ? $0 : nil }) {
+            : remapped[code] ?? (event.getIntegerValueField(.keyboardEventAutorepeat) != 0 ? nil
+                                 : remap?(code, event.flags).flatMap({ KeyTap.canBecome($0) ? $0 : nil })) {
             if type == .keyDown { remapped[code] = to }
             KeyTap.become(event, to)
             code = to
