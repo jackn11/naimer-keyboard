@@ -12,7 +12,7 @@ source "$(cd "$(dirname "$self")" && pwd)/common.sh"
 usage() {
     cat <<USAGE
 naimer-keyboard status                   on or off, version, permission, layout, learning, updates, text on screen
-naimer-keyboard on | off                 switch the keyboard on or off (or double-tap the right Option key)
+naimer-keyboard on | off                 switch the keyboard on or off (or the N in the menu bar, or double-tap the right Option key)
 naimer-keyboard update                   install the newest release now (the keyboard goes off and on again by itself)
 naimer-keyboard updates on | off         install new releases by itself (on by default)
 naimer-keyboard learning show            what it learned from your typing: how many lines, the newest ones, where the slip rates are

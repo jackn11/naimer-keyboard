@@ -16,7 +16,7 @@ It is for English text, on a Mac with Apple silicon and macOS 14 or later.
 
 ## How to type
 
-- **Double-tap the right Option key** to switch the keyboard on or off. An **N** shows in the menu bar while it is on; when it is off, your keyboard works as normal.
+- **The keyboard is on as soon as it is installed.** Click the **N** in the menu bar and choose **On** or **Off** (or double-tap the right Option key). The **N** is grey while it is off, and your keyboard then works as normal.
 - Type each letter with the home-row key under its column.
 
   | Key | a | s | d | f | g | h | j | k | l | ; |
@@ -44,7 +44,7 @@ You need a Mac with Apple silicon (M1 or later), macOS 14 or later, the U.S. or 
 2. The first time, macOS refuses to open it, because it is not notarized by Apple: go to System Settings > Privacy & Security, scroll to the bottom, click **Open Anyway** next to Install Naimer Keyboard, then **Open Anyway** again and enter your Mac password. The installer then starts by itself.
 3. It installs Naimer Keyboard, as the Terminal install below does, and shows how far it has got. The model is 1.3 GB, so this takes a few minutes.
 4. It then opens System Settings: turn on **Naimer Keyboard** in the list (macOS may ask for your password; step 2 of the Terminal install has the details). The installer says when it is done.
-5. Double-tap the right Option key. The menu bar shows **N…** while the model loads, then **N**.
+5. The keyboard switches on by itself. The menu bar shows **N…** while the model loads, then **N**.
 
 ### Install in Terminal
 
@@ -61,7 +61,7 @@ You need a Mac with Apple silicon (M1 or later), macOS 14 or later, the U.S. or 
    - The page is Privacy & Security > Accessibility. It may be called Device Control and Data Access instead.
    - macOS may also show its own message that Naimer Keyboard "would like to control this Mac and access your data". It can open behind System Settings, and it can stay open after you turn the switch on.
    - Soon after the installer ends, two notices saying that something "can run in the background" may come up over the switch and stay until closed: close them first, or the click opens Login Items & Extensions instead.
-3. Double-tap the right Option key. The menu bar shows **N…** while the model loads, then **N**.
+3. The keyboard switches on by itself. The menu bar shows **N…** while the model loads, then **N**.
 
 ## More
 

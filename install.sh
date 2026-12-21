@@ -76,6 +76,6 @@ if [[ $("$EXE" --permission 2>/dev/null) != trusted ]]; then
     say "One step left: in System Settings > Privacy & Security > Accessibility (the page may be called Device Control and Data Access), turn on Naimer Keyboard."
 fi
 say ""
-say "Installed. Double-tap the right Option key to switch the keyboard on or off (an N shows in the menu bar while it is on, N… while the model loads)."
+say "Installed. The keyboard switches on by itself once it has the permission (N… in the menu bar while the model loads, then N). Click the N to switch it off or on, or double-tap the right Option key."
 say "The first time it is switched on after an install, a login or an update, the model takes a few seconds to load (2 to 7 on an M5 Max, longer on an older Mac)."
 say "Commands: $(naimer_cmd) help lists them"

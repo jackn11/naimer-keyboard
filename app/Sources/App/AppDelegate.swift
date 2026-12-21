@@ -18,11 +18,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Log.event("app-started", [("trusted", Permission.trusted ? 1 : 0)])
         let t = DoubleTap({ [weak self] in
             guard let self else { return }
-            self.setOn(!self.isOn)
+            self.choose(!self.isOn)
         }, thrice: { [weak self] in self?.changeKeys() })
         t.start()
         toggle = t
         onTrustLost = { [weak self] in self?.toggle?.start() }
+        showItem(true)
+        if Self.chosenOn { startOn() }
         let term = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
         signal(SIGTERM, SIG_IGN)
         term.setEventHandler { [weak self] in self?.quit() }
@@ -33,9 +35,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func command(_ cmd: String) -> String {
         switch cmd {
-        case "--on": setOn(true)
-        case "--off": setOn(false)
-        case "--toggle": setOn(!isOn)
+        case "--on": choose(true)
+        case "--off": choose(false)
+        case "--toggle": choose(!isOn)
         case "--quit":
             DispatchQueue.main.async { self.quit() }
             return "off"
@@ -49,6 +51,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         default: break
         }
         return isOn ? "on" : "off"
+    }
+
+    static var chosenOn: Bool {
+        let d = UserDefaults.standard
+        return d.object(forKey: "keyboardOn") == nil || d.bool(forKey: "keyboardOn")
+    }
+
+    func choose(_ on: Bool) {
+        UserDefaults.standard.set(on, forKey: "keyboardOn")
+        if !on {
+            waitingForTrust?.invalidate()
+            waitingForTrust = nil
+        }
+        setOn(on)
+        refreshItem()
+    }
+
+    private func startOn() {
+        if Permission.trusted {
+            setOn(true)
+            return
+        }
+        Log.event("on-at-start-waits-for-trust")
+        waitingForTrust?.invalidate()
+        waitingForTrust = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] t in
+            guard let self, Self.chosenOn, !self.isOn else {
+                t.invalidate()
+                self?.waitingForTrust = nil
+                return
+            }
+            if Permission.trusted {
+                t.invalidate()
+                self.waitingForTrust = nil
+                self.setOn(true)
+            }
+            self.refreshItem()
+        }
     }
 
     private func setOn(_ on: Bool) {
@@ -158,23 +197,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var onTrustLost: (() -> Void)?
 
     private func showLoading(_ loading: Bool) {
-        statusItem?.button?.title = loading ? "N…" : "N"
-        statusItem?.button?.toolTip = loading ? "Naimer Keyboard is on: its model is loading" : "Naimer Keyboard is on"
+        modelLoading = loading
+        refreshItem()
+    }
+    private var modelLoading = false
+
+    private func showItem(_ on: Bool) {
+        if statusItem == nil {
+            let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+            item.button?.font = NSFont.menuBarFont(ofSize: 0)
+            let menu = NSMenu()
+            menu.autoenablesItems = false
+            let said = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+            said.isEnabled = false
+            said.tag = 1
+            let onItem = NSMenuItem(title: "On", action: #selector(menuOn), keyEquivalent: "")
+            onItem.target = self
+            onItem.tag = 2
+            let offItem = NSMenuItem(title: "Off", action: #selector(menuOff), keyEquivalent: "")
+            offItem.target = self
+            offItem.tag = 3
+            menu.addItem(said)
+            menu.addItem(.separator())
+            menu.addItem(onItem)
+            menu.addItem(offItem)
+            item.menu = menu
+            statusItem = item
+        }
+        if !on { modelLoading = false }
+        refreshItem()
     }
 
-    private func showItem(_ show: Bool) {
-        if show {
-            guard statusItem == nil else { return }
-            let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-            item.button?.title = "N"
-            item.button?.font = NSFont.menuBarFont(ofSize: 0)
-            item.button?.toolTip = "Naimer Keyboard is on"
-            statusItem = item
-        } else if let item = statusItem {
-            NSStatusBar.system.removeStatusItem(item)
-            statusItem = nil
-        }
+    private func refreshItem() {
+        guard let item = statusItem else { return }
+        let waits = !isOn && waitingForTrust != nil && !Permission.trusted
+        let said = isOn ? (modelLoading ? "Naimer Keyboard is on: its model is loading" : "Naimer Keyboard is on")
+            : waits ? "Naimer Keyboard is off until it has the Accessibility permission" : "Naimer Keyboard is off"
+        item.button?.attributedTitle = NSAttributedString(string: isOn && modelLoading ? "N…" : "N", attributes: [
+            .font: NSFont.menuBarFont(ofSize: 0),
+            .foregroundColor: isOn ? NSColor.labelColor : NSColor.tertiaryLabelColor])
+        item.button?.toolTip = said
+        item.menu?.item(withTag: 1)?.title = said
+        item.menu?.item(withTag: 2)?.state = isOn ? .on : .off
+        item.menu?.item(withTag: 3)?.state = isOn ? .off : .on
     }
+
+    @objc private func menuOn() { choose(true) }
+    @objc private func menuOff() { choose(false) }
 
     private func quit() {
         engine?.stop()
