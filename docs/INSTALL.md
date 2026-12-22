@@ -11,17 +11,17 @@
 
 ## The question about your contacts
 
-macOS asks once whether Naimer Keyboard may access your contacts. The question comes by itself, once the keyboard is on and its model has loaded, at a moment when you are not typing:
+macOS asks whether Naimer Keyboard may access your contacts. The question comes by itself once the keyboard is on and its model has loaded, never in the middle of a line you are typing:
 
 - **After an install** (with Install Naimer Keyboard or in Terminal): soon after you turned on Naimer Keyboard in the Accessibility list.
-- **After an update** from version 1.0.20 or earlier, which installs by itself: a few seconds after you next stop typing or moving the pointer.
+- **After an update** from version 1.0.20 or earlier, which installs by itself: a few seconds after you are back at your Mac and the pointer rests; if you have begun typing by then, a few seconds after you switch to another app, or about ten seconds after you press Return.
 
 What each answer does:
 
 - **Allow:** the keyboard reads the first names, last names and nicknames in your contacts, and nothing else of them, so that it can spell them when you type them. They stay in its memory on this Mac ([details](../PRIVACY.md#what-it-reads)).
 - **Don't Allow:** the keyboard works as it did without them, and does not ask again.
 
-You can change your answer in System Settings > Privacy & Security > Contacts. If the question went away before you answered it (a restart, for example), run `defaults delete com.jacknaimer.naimer-keyboard contactsAsked` and it comes again.
+You can change your answer in System Settings > Privacy & Security > Contacts. If the question goes away before you answer it (a restart, for example), it comes again the next time the app starts. If macOS has forgotten your answer (after `tccutil reset`, or on a new Mac), run `defaults delete com.jacknaimer.naimer-keyboard contactsAnswered` and it comes again the next time the app starts.
 
 ## What the installer puts on your Mac
 

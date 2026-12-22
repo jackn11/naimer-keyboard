@@ -12,7 +12,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var contacts: ContactNames = {
         let d = UserDefaults.standard
         let c = ContactNames(book: ContactBook(), isOn: { d.object(forKey: "contacts") == nil || d.bool(forKey: "contacts") },
-                             wasAsked: { d.bool(forKey: "contactsAsked") }, noteAsked: { d.set(true, forKey: "contactsAsked") },
+                             wasAnswered: { d.bool(forKey: "contactsAnswered") },
+                             noteAnswered: { d.set(true, forKey: "contactsAnswered"); d.removeObject(forKey: "contactsAsked") },
                              give: { [weak self] in self?.engine?.giveNames($0) })
         c.onEvent = { Log.event($0, $1) }
         return c

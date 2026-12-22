@@ -183,6 +183,17 @@ class Lists:
     def left(self):
         return any((x.left() for x in self.lists))
 
+    def carry(self, e, codes):
+        up = [x for x in self.lists if x.stood or x.there(e.live) is not None]
+        return len(up) == 1 and up[0].carry(e, codes)
+
+    def moves(self, live):
+        return all((x.moves(live) for x in self.lists))
+
+    def moved(self, e, codes):
+        for x in self.lists:
+            x.moved(e, codes)
+
     def report(self):
         out = {}
         for x in self.lists:

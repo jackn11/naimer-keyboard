@@ -988,7 +988,7 @@ def serve(dec, proto, fd=0, finals=None):
     pline = getattr(dec.mod, 'pause_line', None) if paused is not None else None
     lasked, llen = (None, 0)
     asked = None
-    was = None
+    was = (None, None)
     tell = getattr(dec.mod, 'set_waiting', None) if idle is not None else None
     if tell is not None:
         try:
@@ -1011,7 +1011,9 @@ def serve(dec, proto, fd=0, finals=None):
                     except Exception:
                         w = []
                     if w is not None:
-                        if w and (not select.select([fd], [], [], 0)[0]):
+                        if w and select.select([fd], [], [], 0)[0]:
+                            break
+                        if w:
                             n = getattr(dec, 'off', 0)
                             proto.write(json.dumps({'id': asked, 'final': True, 'pause': True, 'words': [[w[0] + n, w[1] + n, w[2]]]}) + '\n')
                             proto.flush()
@@ -1024,13 +1026,15 @@ def serve(dec, proto, fd=0, finals=None):
                     if w is not None:
                         n = getattr(dec, 'off', 0)
                         w = [[a + n, b + n, x] for a, b, x in w]
-                        if (len(w) > 1 or (w and w[0][1] < llen)) and (not select.select([fd], [], [], 0)[0]):
+                        if len(w) > 1 or (w and w[0][1] < llen):
+                            if select.select([fd], [], [], 0)[0]:
+                                break
                             proto.write(json.dumps({'id': lasked, 'final': True, 'pause': True, 'line': True, 'words': w}) + '\n')
                             proto.flush()
                         lasked = None
                 if not more:
                     break
-            was, asked, lasked = (asked, None, None)
+            was, asked, lasked = ((asked, lasked), None, None)
         if hold and last is not None:
             between(fd, last)
         try:
@@ -1098,7 +1102,7 @@ def serve(dec, proto, fd=0, finals=None):
         proto.flush()
         keys = [(q, a) for q, a in answered if q.get('op') not in ('case', 'names')]
         if not keys:
-            asked, last = (was, before)
+            (asked, lasked), last = (was, before)
         elif paused is not None:
             r, reply = keys[-1] if keys else ({}, {})
             if r.get('op') == 'decode' and r.get('live') and (str(r.get('typed', ''))[-1:] not in ('', ' ', '\n')) and ('text' in reply):

@@ -1,5 +1,5 @@
-// When macOS's question about the contacts comes (once, never while something is typed), when the names are read, and the
-// list handed to the decoder. In memory only; the log gets counts.
+// When macOS's question about the contacts comes (never while a line is being typed, and not again once it was answered),
+// when the names are read, and the list handed to the decoder. In memory only; the log gets counts.
 import Foundation
 
 protocol NameBook: AnyObject {
@@ -27,8 +27,8 @@ final class ContactNames {
 
     private let book: NameBook
     private let isOn: () -> Bool
-    private let wasAsked: () -> Bool
-    private let noteAsked: () -> Void
+    private let wasAnswered: () -> Bool
+    private let noteAnswered: () -> Void
     private let give: ([String]) -> Void
     var onEvent: ((StaticString, [(String, Double)]) -> Void)?
     var clock: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
@@ -37,19 +37,20 @@ final class ContactNames {
     private var names: [String]?
     private var access: Access?
     private var accessAt = -TimeInterval.infinity
-    private var asking = false, watching = false, reading = false
+    private var asking = false, asked = false
+    private var watching = false, reading = false
     private var triedAt = -TimeInterval.infinity
     private var failed = false
     private var wait: TimeInterval = 0
     private var changed: (first: TimeInterval, last: TimeInterval)?
     private var turn = 0
 
-    init(book: NameBook, isOn: @escaping () -> Bool, wasAsked: @escaping () -> Bool, noteAsked: @escaping () -> Void,
+    init(book: NameBook, isOn: @escaping () -> Bool, wasAnswered: @escaping () -> Bool, noteAnswered: @escaping () -> Void,
          give: @escaping ([String]) -> Void) {
         self.book = book
         self.isOn = isOn
-        self.wasAsked = wasAsked
-        self.noteAsked = noteAsked
+        self.wasAnswered = wasAnswered
+        self.noteAnswered = noteAnswered
         self.give = give
     }
 
@@ -60,7 +61,8 @@ final class ContactNames {
         guard takes, let access else { return }
         switch access {
         case .notAsked:
-            if !asking, !wasAsked(), quiet() { ask() }
+            takeAway()
+            if !asking, !asked, !wasAnswered(), quiet() { ask() }
         case .notAllowed:
             takeAway()
         case .allowed:
@@ -77,9 +79,14 @@ final class ContactNames {
             let a = book.access
             DispatchQueue.main.async {
                 guard let self, !self.asking else { return }
-                self.access = a
+                self.now(a)
             }
         }
+    }
+
+    private func now(_ a: Access) {
+        access = a
+        if a != .notAsked && !wasAnswered() { noteAnswered() }
     }
 
     func request() -> Bool {
@@ -99,14 +106,17 @@ final class ContactNames {
 
     private func ask() {
         asking = true
-        noteAsked()
+        asked = true
         onEvent?("contacts-asked", [])
+        let book = book
         book.ask { [weak self] allowed in
+            let a = allowed ? .allowed : book.access
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.asking = false
-                self.access = allowed ? .allowed : .notAllowed
-                self.onEvent?("contacts-answered", [("allowed", allowed ? 1 : 0)])
+                self.now(a)
+                if a == .notAsked { self.onEvent?("contacts-not-answered", []) }
+                else { self.onEvent?("contacts-answered", [("allowed", a == .allowed ? 1 : 0)]) }
             }
         }
     }
@@ -121,17 +131,20 @@ final class ContactNames {
         changed = nil
         triedAt = now
         let turn = turn, book = book, watch = !watching
-        watching = true
         queue.async { [weak self] in
-            if watch { book.watch { self?.noteChange() } }
-            let list = book.read().map { Self.list($0) }
-            DispatchQueue.main.async { self?.have(list, turn) }
+            let a = book.access
+            if a == .allowed && watch { book.watch { self?.noteChange() } }
+            let list = a == .allowed ? book.read().map { Self.list($0) } : nil
+            DispatchQueue.main.async { self?.have(list, a, turn) }
         }
     }
 
-    private func have(_ list: [String]?, _ t: Int) {
+    private func have(_ list: [String]?, _ a: Access, _ t: Int) {
         reading = false
+        now(a)
+        if a == .allowed { watching = true }
         guard t == turn else { return }
+        guard a == .allowed else { return takeAway() }
         failed = list == nil
         guard let list else {
             onEvent?("contacts-not-read", [])
@@ -198,9 +211,43 @@ final class ContactNames {
         }
     }
 
-    static let still: TimeInterval = 3, rest: TimeInterval = 1, there: TimeInterval = 60
+    static let still: TimeInterval = 3, pause: TimeInterval = 10, rest: TimeInterval = 1, there: TimeInterval = 60
 
-    static func quiet(sinceKey: TimeInterval, sinceClick: TimeInterval, sinceAny: TimeInterval, inWord: Bool) -> Bool {
-        !inWord && sinceKey >= still && sinceClick >= still && sinceAny >= rest && sinceAny <= there
+    struct Moment {
+        private(set) var keyAt: TimeInterval
+        private(set) var keyIn: String?
+        private(set) var open = Set<String>()
+        private(set) var app: String
+
+        init(app: String?, now: TimeInterval, sinceKey: TimeInterval) {
+            self.app = app ?? ""
+            keyAt = now - sinceKey
+            if sinceKey < there {
+                keyIn = self.app
+                open = [self.app]
+            }
+        }
+
+        mutating func front(_ app: String?) { self.app = app ?? "" }
+
+        mutating func key(_ code: UInt16, _ m: Modifiers, at now: TimeInterval) {
+            keyAt = now
+            keyIn = app
+            if code == Keys.returnKey || code == Keys.keypadEnter {
+                if m.contains(.shift) || m.contains(.option) { open.insert(app) } else { open.remove(app) }
+            } else if m.contains(.command) || m.contains(.control) {
+                if code == 9 { open.insert(app) }
+            } else if code != 53 && code != 48 && (!m.contains(.function) || Self.inText.contains(code)) {
+                open.insert(app)
+            }
+        }
+        private static let inText: Set<UInt16> = [117, 115, 116, 119, 121, 123, 124, 125, 126]
+
+        func quiet(_ now: TimeInterval, composing: Bool, sinceOwn: TimeInterval, sinceKey: TimeInterval, sinceClick: TimeInterval,
+                   sinceAny: TimeInterval) -> Bool {
+            !composing && !open.contains(app)
+                && min(now - keyAt, sinceOwn, sinceKey) >= (keyIn == app ? pause : still)
+                && sinceClick >= still && sinceAny >= rest && sinceAny <= there
+        }
     }
 }

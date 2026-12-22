@@ -471,6 +471,7 @@ final class Engine {
         let ws = NSWorkspace.shared
         frontApp = ws.frontmostApplication?.bundleIdentifier
         frontPid = ws.frontmostApplication?.processIdentifier ?? 0
+        moment = .init(app: frontApp, now: ProcessInfo.processInfo.systemUptime, sinceKey: Self.since([.keyDown]))
         barFocus = BarFocus()
         barFocus.front(frontPid, now: ProcessInfo.processInfo.systemUptime)
         appObserver = ws.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification,
@@ -479,6 +480,7 @@ final class Engine {
             let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
             self.frontApp = app?.bundleIdentifier
             self.frontPid = app?.processIdentifier ?? 0
+            self.moment.front(self.frontApp)
             self.frontGate.focusUnknown(pid: self.frontPid)
             self.field.spotlightShortcut = SuggestingField.spotlightShortcut(hotKey: Self.spotlightHotKey())
             self.ahead.left()
@@ -694,6 +696,7 @@ final class Engine {
             alone.held(Keys.space, at: k.time)
             return a
         }
+        moment.key(k.keyCode, layout.input(keyCode: k.keyCode, flags: k.flags).modifiers, at: ProcessInfo.processInfo.systemUptime)
         markBefore = markAt
         markAt = nil
         if !(k.keyCode == Keys.forwardDelete && typist.settings.forwardDeleteNext) { typist.dropLatePick(.key) }
@@ -2136,15 +2139,22 @@ final class Engine {
     }
 
     var mayAsk: Bool {
-        guard tap?.isRunning == true, authReason() == nil, !passwordLine, !Self.sessionLocked() else { return false }
-        func since(_ types: [CGEventType]) -> TimeInterval {
-            types.map { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) }.min() ?? 0
-        }
-        guard let any = CGEventType(rawValue: ~0),
-              ContactNames.quiet(sinceKey: since([.keyDown]), sinceClick: since([.leftMouseDown, .rightMouseDown, .otherMouseDown]),
-                                 sinceAny: since([any]), inWord: typist.isComposing && typist.typed.last != " ") else { return false }
+        guard let tap, tap.isRunning, authReason() == nil, !passwordLine, !Self.sessionLocked(), let any = CGEventType(rawValue: ~0),
+              moment.quiet(ProcessInfo.processInfo.systemUptime, composing: typist.isComposing, sinceOwn: tap.sinceOwn,
+                           sinceKey: Self.since([.keyDown]),
+                           sinceClick: Self.since([.leftMouseDown, .rightMouseDown, .otherMouseDown]),
+                           sinceAny: Self.since([any])) else { return false }
         let terminal = frontPid <= 0 || frontApp.map(FieldWatch.terminals.contains) == true
         return !PasswordTTY.waiting(under: terminal ? nil : frontPid)
+    }
+    private var moment = ContactNames.Moment(app: nil, now: 0, sinceKey: .infinity)
+
+    private static func since(_ types: [CGEventType]) -> TimeInterval {
+        var least = TimeInterval.infinity
+        for state in [CGEventSourceStateID.hidSystemState, .combinedSessionState] {
+            for t in types { least = min(least, CGEventSource.secondsSinceLastEventType(state, eventType: t)) }
+        }
+        return least
     }
 
     private func dropRunInSecureField() {

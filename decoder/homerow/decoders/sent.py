@@ -1067,7 +1067,14 @@ def takes_names():
     return getattr(_open(), 'told', None) is not None
 
 def names(xs, part=0, more=False):
-    return _open().told.take(xs, part, more)
+    e = _open()
+    if xs or part or more:
+        return e.told.take(xs, part, more)
+    if e.holds_names():
+        _retype_close(_run[1] if _run is not None else None)
+        _anew()
+        e.drop_names()
+    return True
 
 def _app_is(context_app):
     global _app

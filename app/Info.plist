@@ -29,6 +29,6 @@
 	<key>NSAccessibilityUsageDescription</key>
 	<string>Naimer Keyboard reads the keys you type while it is on and types its predicted text in their place.</string>
 	<key>NSContactsUsageDescription</key>
-	<string>Naimer Keyboard reads only the names in your contacts, to spell them right when you type them, and keeps them in memory on this Mac: they are never saved or sent.</string>
+	<string>Naimer Keyboard reads the names in your contacts, and nothing else of them, to spell them when you type them; the list is kept in memory on this Mac and is never saved or sent.</string>
 </dict>
 </plist>

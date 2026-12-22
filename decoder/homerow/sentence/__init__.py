@@ -399,14 +399,16 @@ class Engine:
         self.now = (keys, text, codes)
         F, P = (self._late(), self.people)
         if P is not None:
-            P.key(self, keys + codes) if F is None else P.line()
-        if F is None:
+            P.key(self, keys + codes)
+        if F is None or (P is not None and (not P.moves(self.live))):
             return
         k = self._keys_there(F)
         ok = self.live.move(F, k + codes, self.live.goes_on(self._standing(text)))
         if ok:
             keys[:] = k
             self.using, self.front, self.cur, self.now = (True, len(F.ids), F, None)
+            if P is not None:
+                P.moved(self, k + codes)
             if F is self.rf:
                 self.reply_late += 1
             else:
@@ -456,7 +458,10 @@ class Engine:
 
     def _late_idle(self):
         F = self._late() if self.now is not None else None
-        return F is not None and self.live.beside(F, self._keys_there(F) + self.now[2])
+        if F is None:
+            return False
+        codes = self._keys_there(F) + self.now[2]
+        return self.live.beside(F, codes) or (self.people is not None and self.people.carry(self, codes))
 
     def line(self, app, kind=None, sites=None):
         self.app = app
@@ -485,12 +490,31 @@ class Engine:
             self.front = None
 
     def put_lists(self, names):
+        self.named = names is not None
         lists = [x for x in (names, self.hosts, self.emails) if x is not None]
         if len(lists) > 1:
             from homerow.sentence import hosts as HS
             self.people = HS.Lists(*lists)
         else:
             self.people = lists[0] if lists else None
+
+    def holds_names(self):
+        return self.named or self.told.holds()
+
+    def drop_names(self):
+        self.told.drop()
+        self.put_lists(None)
+        if self.people is not None:
+            self.people.line()
+        live = self.live
+        if getattr(live, 'back', None) is not None:
+            live.back.reset()
+        if getattr(live, 'fr', None) is not None and hasattr(live, 'use_front'):
+            live.use_front(live.fr)
+        clear = getattr(getattr(self.tok, 'model', None), '_clear_cache', None)
+        if clear is not None:
+            clear()
+        self.front = None
 
     def _at(self, app, kind=None):
         if not self.places:
@@ -777,6 +801,8 @@ class Engine:
 
     def warm(self):
         from homerow.keymap import KEY_OF
+        if self.people is not None and self.people.left():
+            return
         self._unlead()
         live, f = (self.live, self.base + self.session)
         if self.using:
