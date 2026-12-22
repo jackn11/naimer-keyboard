@@ -150,7 +150,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Keys.map = Keys.chosen()
         Log.event("keys-changed", [("keys", Double(Keys.map.homeKeys.count))])
         Banner.show(all ? "26 keys" : Keys.map.hand == nil ? "10 keys" : "One hand", "Naimer Keyboard", seconds: 1)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in self?.setOn(true) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in self?.choose(true) }
     }
 
     private func waitForTrust() {
