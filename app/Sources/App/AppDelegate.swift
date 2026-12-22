@@ -9,6 +9,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var unlockObserver: NSObjectProtocol?
     private(set) var isOn = false
     private var toggle: DoubleTap?
+    private lazy var contacts: ContactNames = {
+        let d = UserDefaults.standard
+        let c = ContactNames(book: ContactBook(), isOn: { d.object(forKey: "contacts") == nil || d.bool(forKey: "contacts") },
+                             wasAsked: { d.bool(forKey: "contactsAsked") }, noteAsked: { d.set(true, forKey: "contactsAsked") },
+                             give: { [weak self] in self?.engine?.giveNames($0) })
+        c.onEvent = { Log.event($0, $1) }
+        return c
+    }()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         UserDefaults.standard.register(defaults: ["layout": "qwerty", "decoder": "sent", "holdPinMs": 200,
@@ -48,6 +56,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case "--request-access":
             Log.event("access-requested")
             return Permission.request() ? "trusted" : "asked"
+        case "--contacts":
+            CFPreferencesAppSynchronize(kCFPreferencesCurrentApplication)
+            lookAtContacts(asking: false)
+            return contacts.state.rawValue
+        case "--request-contacts":
+            CFPreferencesAppSynchronize(kCFPreferencesCurrentApplication)
+            return contacts.request() ? "asked" : contacts.state.rawValue
         default: break
         }
         return isOn ? "on" : "off"
@@ -109,6 +124,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             e.onModel = { [weak self] up in
                 guard let self, self.isOn else { return }
                 self.showLoading(!up)
+                if up { self.lookAtContacts() }
             }
             e.onTrustLost = { [weak self] in self?.trustLost() }
             e.onHandOff = { [weak self] in
@@ -126,9 +142,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             showItem(true)
             showLoading(!e.modelUp)
             trustWatch = Timer.scheduledTimer(withTimeInterval: Self.trustEvery, repeats: true) { [weak self] _ in
-                guard let self, self.isOn, !Permission.trusted else { return }
-                self.trustLost()
+                guard let self, self.isOn else { return }
+                if Permission.trusted { self.lookAtContacts() } else { self.trustLost() }
             }
+            lookAtContacts()
             Log.event("on")
         } else {
             waitingForTrust?.invalidate()
@@ -141,6 +158,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             showItem(false)
             Log.event("off")
         }
+    }
+
+    private func lookAtContacts(asking: Bool = true) {
+        contacts.look(takes: isOn && engine?.takesNames == true, quiet: { [weak self] in asking && self?.engine?.mayAsk == true })
     }
 
     private func changeKeys() {

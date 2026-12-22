@@ -210,6 +210,12 @@ final class ServerDecoder: DecoderClient {
     private var allOn = false
     private var lastListID: Int?
     private var caseOut = false
+    private var names: [String] = []
+    private var namesOn = false
+    private var namesHad = false
+    private var namesTurn = 0
+    private let namesQueue = DispatchQueue(label: "homerow.decoder-names", qos: .utility)
+    static let namesPoll: TimeInterval = 0.02
     static let finalsKept: TimeInterval = 10
     private var nextID = 1
     private var learnOff = false
@@ -243,6 +249,7 @@ final class ServerDecoder: DecoderClient {
     var keepsCases: Bool { lock.lock(); defer { lock.unlock() }; return ready && casesOn }
     var takesHands: Bool { lock.lock(); defer { lock.unlock() }; return ready && handsOn }
     var takesAllKeys: Bool { lock.lock(); defer { lock.unlock() }; return ready && allOn }
+    var takesNames: Bool { lock.lock(); defer { lock.unlock() }; return ready && namesOn }
 
     func sendCase(_ body: [String: Any]) -> Bool {
         var b = body
@@ -262,13 +269,13 @@ final class ServerDecoder: DecoderClient {
         }
     }
 
-    private func writeCase(_ body: [String: Any]) -> Bool {
+    private func writeCase(_ body: [String: Any], answer: @escaping ([String: Any]) -> Void = { _ in }) -> Bool {
         lock.lock()
         guard ready, let h = input else { caseOut = false; lock.unlock(); return false }
         let id = nextID
         nextID += 1
         let w = Waiter()
-        w.answer = { _ in }
+        w.answer = answer
         w.sentAt = ProcessInfo.processInfo.systemUptime
         waiting[id] = w
         lock.unlock()
@@ -289,6 +296,59 @@ final class ServerDecoder: DecoderClient {
         }
         return true
     }
+
+    func giveNames(_ list: [String]) {
+        lock.lock()
+        names = list
+        lock.unlock()
+        sendNames()
+    }
+
+    private func sendNames(again: Bool = false) {
+        lock.lock()
+        namesTurn += 1
+        let turn = namesTurn, list = names, go = ready && namesOn && (namesHad || !list.isEmpty)
+        lock.unlock()
+        guard go else { return }
+        namesQueue.async { [weak self] in
+            self?.sendPart(0, of: ContactNames.parts(list, limit: Self.caseLimit), turn, again)
+        }
+    }
+
+    private func sendPart(_ i: Int, of parts: [[String]], _ turn: Int, _ again: Bool) {
+        lock.lock()
+        guard turn == namesTurn, ready, namesOn else { lock.unlock(); return }
+        let idle = waiting.isEmpty && unwritten == 0 && !caseOut
+        if idle {
+            caseOut = true
+            namesHad = !parts[i].isEmpty
+        }
+        lock.unlock()
+        guard idle else {
+            namesQueue.asyncAfter(deadline: .now() + Self.namesPoll) { [weak self] in self?.sendPart(i, of: parts, turn, again) }
+            return
+        }
+        let more = i + 1 < parts.count
+        _ = writeCase(["op": "names", "part": i, "more": more, "names": parts[i]]) { [weak self] obj in
+            guard let self else { return }
+            self.lock.lock()
+            let current = turn == self.namesTurn
+            self.lock.unlock()
+            guard current else { return }
+            if obj["ok"] as? Bool == true {
+                if more {
+                    self.namesQueue.async { self.sendPart(i + 1, of: parts, turn, again) }
+                } else {
+                    self.onEvent?("contacts-sent", [("names", Double(parts.reduce(0) { $0 + $1.count })), ("parts", Double(parts.count))])
+                }
+            } else if !again {
+                self.sendNames(again: true)
+            } else {
+                self.onEvent?("contacts-refused", [])
+            }
+        }
+    }
+
     var isStarting: Bool {
         lock.lock(); defer { lock.unlock() }
         return !ready && (handSaid ?? .fits) == .fits && (process?.isRunning ?? false)
@@ -572,6 +632,8 @@ final class ServerDecoder: DecoderClient {
                 casesOn = obj["cases"] as? Bool == true
                 handsOn = (obj["hands"] as? NSNumber)?.intValue == 1
                 allOn = ((obj["hand"] as? [String: Any])?["hand"] as? String) == Hand.all.rawValue
+                namesOn = (obj["names"] as? NSNumber)?.intValue == 1
+                namesHad = false
                 if let p = process?.processIdentifier { serverChildren = Memory.children(of: p) }
                 let ms = (ProcessInfo.processInfo.systemUptime - startedAt) * 1000
                 lock.unlock()
@@ -695,6 +757,7 @@ final class ServerDecoder: DecoderClient {
         if fromFile { learnKept.removeAll() }
         lock.unlock()
         if fromFile { onEvent?("decoder-learn-file", [("kept_dropped", Double(dropped)), ("not_filed", Double(kept.count))]) }
+        defer { sendNames() }
         guard !kept.isEmpty else { onReady?(); return }
         var sent = 0
         for l in kept where askLearn(l.text, l.corrected, l.ended, answered: { _ in }) { sent += 1 }

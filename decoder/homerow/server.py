@@ -815,6 +815,13 @@ def takes_hands(dec):
     except Exception:
         return False
 
+def takes_names(dec):
+    f = getattr(getattr(dec, 'mod', None), 'takes_names', None)
+    try:
+        return f is not None and bool(f())
+    except Exception:
+        return False
+
 def _runs_in(req, n):
     h = req.get('hands')
     if not h:
@@ -905,6 +912,14 @@ def _respond(dec, req):
         if isinstance(files, list) and files:
             more['files'] = [x[:FILE_NAME_CHARS] for x in files[-FILES_MAX:] if isinstance(x, str)]
         return ({'id': rid, 'ok': bool(f(text, app if isinstance(app, str) else None, before, after, req.get('keep_box') is True, kind if isinstance(kind, str) else None, **more))}, None)
+    if op == 'names':
+        if not takes_names(dec):
+            return ({'id': rid, 'error': 'UnknownOp'}, None)
+        xs, part = (req.get('names'), req.get('part', 0))
+        good = isinstance(xs, list) and all((isinstance(x, str) for x in xs)) and (type(part) is int) and (part >= 0)
+        if not dec.mod.names(xs if good else [], part if good else -1, req.get('more') is True):
+            return ({'id': rid, 'error': 'BadNames'}, None)
+        return ({'id': rid, 'ok': True}, None)
     if op == 'learn':
         args = learn_args(req)
         if args is None:
@@ -1077,9 +1092,11 @@ def serve(dec, proto, fd=0, finals=None):
                 except Exception as e:
                     reply = {'id': req.get('id'), 'error': type(e).__name__}
             proto.write(json.dumps(reply) + '\n')
+            if req.get('op') == 'names':
+                req = {'op': 'names'}
             answered.append(getattr(dec, 'seen', None) or (req, reply) if 'text' in reply or 'changes' in reply else (req, reply))
         proto.flush()
-        keys = [(q, a) for q, a in answered if q.get('op') != 'case']
+        keys = [(q, a) for q, a in answered if q.get('op') not in ('case', 'names')]
         if not keys:
             asked, last = (was, before)
         elif paused is not None:
@@ -1128,6 +1145,8 @@ def main(argv=None):
         hello['hand'] = hand
     if takes_hands(dec):
         hello['hands'] = 1
+    if takes_names(dec):
+        hello['names'] = 1
     proto.write(json.dumps(hello) + '\n')
     proto.flush()
     if not args.keep_stderr:

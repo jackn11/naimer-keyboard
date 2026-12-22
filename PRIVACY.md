@@ -5,6 +5,7 @@ Nothing you type leaves your Mac. Naimer Keyboard has no account, sends no usage
 ## In short
 
 - **Read while it is on, kept in memory only:** the keys you type, the text around the cursor, and up to about 1,500 characters of text shown above it in the same window; in a terminal app ([What it reads](#what-it-reads) names them), only the keys. `naimer-keyboard screen-text off` stops it reading the text above.
+- **Read only if you allow it, kept in memory only:** the names in your contacts. macOS asks you once; if you click Don't Allow, they are not read.
 - **Kept on your Mac, as plain text that any program you run can read:** the lines you finish with Return, which it learns your writing from, and how often you slip on each key. Never a line with six or more digits, nor one from a private window of Firefox or Chrome, and a one-word line only from a search or an address bar, a chat or an e-mail. `naimer-keyboard learning off` stops it, `naimer-keyboard learning delete` deletes them.
 - **Never read or learned:** password fields, the lock screen, macOS's password windows, the password managers, authenticators and wallets named in [What it reads](#what-it-reads), and the passwords a terminal on this Mac asks for (sudo, ssh, git, passwd): there your keys pass through untouched.
 - **Switch the keyboard off** for a password that another machine asks for through ssh (its sudo, for example), before typing a password or a wallet's recovery words anywhere they are not hidden, and in private windows of any browser other than Firefox and Google Chrome (such as Safari, Edge, Brave, Arc, Vivaldi, Opera, Chromium, Chrome's Beta, Dev and Canary, or Firefox's forks), whose lines are learned.
@@ -31,6 +32,15 @@ While the keyboard is **on**, the app reads these through macOS's Accessibility 
 - **The windows on screen**: which app each belongs to and where it is, never what is in it, to see Spotlight's panel and the windows where macOS asks for a password.
 - **Your clicks and scrolls**: that they happened and, when a click ends, where the pointer is, to notice that the cursor or the page moved. The positions are never kept.
 
+**The names in your contacts** are read only if you allow it, through macOS's Contacts permission:
+
+- **What:** each contact's first name, last name and nickname, and nothing else of a contact: no number, address, e-mail address, note or picture.
+- **When macOS asks:** once, while the keyboard is on and you are not typing: soon after an install, or after the update that brought this. If you click Don't Allow, nothing of your contacts is read, the keyboard works as it did without them, and it does not ask again.
+- **When they are read:** after you click Allow, then each time the app starts, and again when a contact changes.
+- **Where they stay:** in the memory of the app and the decoder on this Mac. The list is not written to a file, a setting or the log, and it is not sent anywhere. The log holds how many names there are. A line you type that has a name in it is kept like any other line, as [What it keeps](#what-it-keeps) says.
+- **To stop it:** run `defaults write com.jacknaimer.naimer-keyboard contacts -bool false`, then switch the keyboard off and on; the names then leave its memory. Or turn off Naimer Keyboard in System Settings > Privacy & Security > Contacts.
+- **In the code:** `app/Sources/App/ContactBook.swift` (the only file that opens the contacts), `app/Sources/Core/ContactNames.swift` and `decoder/homerow/sentence/contacts.py`.
+
 While the keyboard is **off**, the app reads nothing but whether a key was pressed, to tell two or three taps of the right Option key from ordinary typing.
 
 **Never read, never learned:** password fields (macOS's secure text input), the lock screen, the windows where macOS asks for a password or a sign-in, and the password managers, authenticators and crypto wallets on the list `hardNever`: the password managers 1Password, Keychain Access, Passwords, Bitwarden, Proton Pass, Keeper, NordPass, RoboForm, Enpass, Strongbox, KeePassXC, KeePassium, MacPass, LastPass, Dashlane, Secrets, Buttercup, SafeInCloud, Passbolt, Zoho Vault, Passwarden and pwSafe; the authenticators Ente Auth, Yubico Authenticator and Zoho OneAuth; the wallets Ledger Live (now Ledger Wallet), Trezor Suite, Electrum, Sparrow, Wasabi, Bitcoin Core and Atomic Wallet. There the keyboard does nothing at all: your keys pass through untouched. A password manager, authenticator or wallet not named here, and a password manager's extension inside a browser, are read like any other app, except their password fields: switch the keyboard off there. So is a password you type into another computer through a remote desktop or screen sharing app, which the keyboard cannot see. In the code: `app/Sources/Core/AuthGuard.swift`, the list `hardNever` in `app/Sources/Core/AboveText.swift`, and `authReason()` and `key(_:)` in `app/Sources/App/Engine.swift`.
@@ -41,7 +51,7 @@ While the keyboard is **off**, the app reads nothing but whether a key was press
 
 ## What it keeps
 
-Everything is in `~/Library/Application Support/Naimer Keyboard/` and `~/Library/Logs/Naimer Keyboard/` and, for the app's settings, in macOS's preferences (`~/Library/Preferences/com.jacknaimer.naimer-keyboard.plist`: the layout, the hand, whether all 26 letters are on their own keys, whether the text above is read and whether you last switched the keyboard on or off, once you change them, and anything macOS itself notes for an app; unless you turn off the setting `autoHand`, four counts of your runs of keys on one half of the keyboard (numbers only), in `com.jacknaimer.naimer-keyboard.counts.plist` beside it). Only your macOS account (and an administrator of the Mac) can open the first folder, but nothing in it is encrypted: any program you run can read it. Such a program can also change the keyboard's files there, the decoder's among them, and so see what you type while the keyboard is on; it cannot take the keyboard's Accessibility permission for itself: only the signed app holds it, and the decoder runs as a program of its own, without it.
+Everything is in `~/Library/Application Support/Naimer Keyboard/` and `~/Library/Logs/Naimer Keyboard/` and, for the app's settings, in macOS's preferences (`~/Library/Preferences/com.jacknaimer.naimer-keyboard.plist`: the layout, the hand, whether all 26 letters are on their own keys, whether the text above is read, whether the names in your contacts are used and whether you last switched the keyboard on or off, once you change them; whether macOS's question about your contacts has been shown; and anything macOS itself notes for an app; unless you turn off the setting `autoHand`, four counts of your runs of keys on one half of the keyboard (numbers only), in `com.jacknaimer.naimer-keyboard.counts.plist` beside it). Only your macOS account (and an administrator of the Mac) can open the first folder, but nothing in it is encrypted: any program you run can read it. Such a program can also change the keyboard's files there, the decoder's among them, and so see what you type while the keyboard is on; it cannot take the keyboard's Accessibility permission for itself: only the signed app holds it, and the decoder runs as a program of its own, without it.
 
 | What | Where | Why |
 |---|---|---|
@@ -54,7 +64,7 @@ Everything is in `~/Library/Application Support/Naimer Keyboard/` and `~/Library
 
 A backup of your home folder (Time Machine, for example) holds these files like everything else in it, and keeps them after `naimer-keyboard learning delete` or `naimer-keyboard uninstall`.
 
-`naimer-keyboard learning off` stops it keeping lines and slip rates and using what was kept; lines of the current session still help it, in memory only. `naimer-keyboard learning show` shows how many lines are kept, the newest ones, and whether slip rates are kept; `naimer-keyboard learning delete` deletes them all. `naimer-keyboard uninstall` removes everything listed here.
+`naimer-keyboard learning off` stops it keeping lines and slip rates and using what was kept; lines of the current session still help it, in memory only. `naimer-keyboard learning show` shows how many lines are kept, the newest ones, and whether slip rates are kept; `naimer-keyboard learning delete` deletes them all. `naimer-keyboard uninstall` removes everything listed here. Your answer about your contacts is kept by macOS ([Uninstall](docs/INSTALL.md#uninstall) says how to remove it).
 
 ## What it downloads
 
@@ -80,6 +90,7 @@ Every release's `SHA256SUMS` is signed with the keyboard's release key (`ssh-key
 
 - The release files are built from this repository: `app/` (the app, `app/build.sh` builds it) and `decoder/` (the Python decoder). The data files beside the decoder are listed with their checksums in [docs/DATA.md](docs/DATA.md).
 - See what is kept: `naimer-keyboard learning show`, or open `~/Library/Application Support/Naimer Keyboard/`.
+- See what is read of your contacts: `app/Sources/App/ContactBook.swift` asks for three fields, `CNContactGivenNameKey`, `CNContactFamilyNameKey` and `CNContactNicknameKey`, and `grep -rn "import Contacts" app` shows that no other file opens them.
 - Watch the network: `sudo lsof -i -n -P | grep -i -E 'naimer|python'` while you type shows no connection; Little Snitch or LuLu show the same.
 - Search the code: `grep -rn -E 'URLSession|NWConnection|CFStream|socket\(|urllib|http\.client|import requests|subprocess|os\.system' app decoder` finds nothing.
 

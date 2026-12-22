@@ -29,6 +29,7 @@ It is for English text, on a Mac with Apple silicon and macOS 14 or later.
 - Space, Return, Backspace, Caps Lock, digits and the other signs work as normal (Backspace with one exception, in [Typing](docs/TYPING.md)).
 - **26 keys:** tap the right Option key three times quickly to type with every letter on its own key, as on any keyboard. The keyboard then only corrects your typos. Three more taps bring the ten keys back.
 - **One hand:** type with one hand and the keyboard switches to it by itself after a few keys: each key of that half then also stands for its mirror key (j or f, u or r). A key of the other half switches back. `naimer-keyboard hand right` or `left` sets a hand for good ([details](docs/TYPING.md)).
+- **Names of people you know:** if you allow it, the keyboard reads the names in your contacts, so that it can spell them when you type them ([details](docs/TYPING.md)).
 
 ## Privacy
 
@@ -44,7 +45,7 @@ You need a Mac with Apple silicon (M1 or later), macOS 14 or later, the U.S. or 
 2. The first time, macOS refuses to open it, because it is not notarized by Apple: go to System Settings > Privacy & Security, scroll to the bottom, click **Open Anyway** next to Install Naimer Keyboard, then **Open Anyway** again and enter your Mac password. The installer then starts by itself.
 3. It installs Naimer Keyboard, as the Terminal install below does, and shows how far it has got. The model is 1.3 GB, so this takes a few minutes.
 4. It then opens System Settings: turn on **Naimer Keyboard** in the list (macOS may ask for your password; step 2 of the Terminal install has the details). The installer says when it is done.
-5. The keyboard switches on by itself. The menu bar shows **N…** while the model loads, then **N**.
+5. The keyboard switches on by itself. The menu bar shows **N…** while the model loads, then **N**. macOS then asks once whether Naimer Keyboard may access your contacts: click **Allow** or **Don't Allow** ([what each does](docs/INSTALL.md#the-question-about-your-contacts)).
 
 ### Install in Terminal
 
@@ -61,7 +62,7 @@ You need a Mac with Apple silicon (M1 or later), macOS 14 or later, the U.S. or 
    - The page is Privacy & Security > Accessibility. It may be called Device Control and Data Access instead.
    - macOS may also show its own message that Naimer Keyboard "would like to control this Mac and access your data". It can open behind System Settings, and it can stay open after you turn the switch on.
    - Soon after the installer ends, two notices saying that something "can run in the background" may come up over the switch and stay until closed: close them first, or the click opens Login Items & Extensions instead.
-3. The keyboard switches on by itself. The menu bar shows **N…** while the model loads, then **N**.
+3. The keyboard switches on by itself. The menu bar shows **N…** while the model loads, then **N**. macOS then asks once whether Naimer Keyboard may access your contacts: click **Allow** or **Don't Allow** ([what each does](docs/INSTALL.md#the-question-about-your-contacts)).
 
 ## More
 

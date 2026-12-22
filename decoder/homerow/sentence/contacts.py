@@ -1,6 +1,10 @@
-# A list of names put in front of the line when the keys of a word are one's: the code hosts.py reads sites with (this release
-# reads no names).
+# The names of your contacts, as the app hands them over, in memory only: names whose keys match a word you typed stand in
+# front of the line, as text the model reads. hosts.py reads sites with the same code.
+import hashlib
+import heapq
 import math
+import re
+import unicodedata
 import mlx.core as mx
 from homerow.sentence import rows as R, search as SD
 from homerow.sentence.live import State, _copy, words_of_keys
@@ -15,6 +19,10 @@ CHUNK = 64
 HEAD, JOIN, TAIL = ('People: ', ', ', '\n')
 FORM = 'list'
 LEADS = {'chat': 'Chat with ', 'line': 'talked to '}
+APP = 'app'
+TOLD_MOST = 20000
+TOLD_CHARS = 80
+TOLD_STEP = 256
 
 def norm(codes):
     return bytes(codes).translate(SD.UNKNOWN).translate(SD.COLS)
@@ -41,20 +49,23 @@ def setting(value):
 class Table:
 
     def __init__(self, named, most=MOST, least=LEAST):
-        self.whole, self.more, self.size = ({}, {}, 0)
+        self.whole, self.more, self.size, self.most, self.least = ({}, {}, 0, most, least)
         for name, _ in named:
-            for w in name.split():
-                k = keys_of(w) if len(w) >= least and w[0].isalpha() else None
-                if k is None:
-                    continue
-                self.size += 1
-                x = self.whole.get(k, ())
-                if len(x) < most and name not in x:
-                    self.whole[k] = x + (name,)
-                for n in range(2, len(k)):
-                    x = self.more.get(k[:n], ())
-                    if x is not None and name not in x:
-                        self.more[k[:n]] = x + (name,) if len(x) < most else None
+            self.add(name)
+
+    def add(self, name):
+        for w in name.split():
+            k = keys_of(w) if len(w) >= self.least and w[0].isalpha() else None
+            if k is None:
+                continue
+            self.size += 1
+            x = self.whole.get(k, ())
+            if len(x) < self.most and name not in x:
+                self.whole[k] = x + (name,)
+            for n in range(2, len(k)):
+                x = self.more.get(k[:n], ())
+                if x is not None and name not in x:
+                    self.more[k[:n]] = x + (name,) if len(x) < self.most else None
 
 def more(c, ids, stop=None):
     w, f = (c.w, c.fixed)
@@ -173,6 +184,9 @@ class People:
         self.J = self.on = None
         self.at = self.old = None
         self.pre = {}
+
+    def left(self):
+        return bool(self.stood or self.on is not None)
 
     def report(self):
         return dict(self.n)
@@ -423,3 +437,66 @@ class People:
             return w
         x = w or e.live._disp[2]
         return '' if x == self.old else x
+LETTERS = str.maketrans({'ß': 'ss', 'ẞ': 'SS', 'æ': 'ae', 'Æ': 'Ae', 'œ': 'oe', 'Œ': 'Oe', 'ø': 'o', 'Ø': 'O', 'ł': 'l', 'Ł': 'L', 'đ': 'd', 'Đ': 'D', 'ð': 'd', 'Ð': 'D', 'þ': 'th', 'Þ': 'Th', 'ı': 'i', 'ħ': 'h', 'Ħ': 'H', '’': "'", '‘': "'", 'ʼ': "'", '´': "'", '`': "'", '‐': '-', '‑': '-', '–': '-'})
+WORD = re.compile("[A-Za-z][A-Za-z.'\\-]*")
+
+def typeable(name):
+    s = ''.join((c for c in unicodedata.normalize('NFKD', name[:4 * TOLD_CHARS].translate(LETTERS)) if not unicodedata.combining(c)))
+    ws = [w for w in (x.strip(',;:"') for x in s.split()) if WORD.fullmatch(w)]
+    if sum(map(len, ws)) > 3 and all((w.isupper() for w in ws)):
+        ws = [w[0] + w[1:].lower() for w in ws]
+    while sum(map(len, ws)) + len(ws) - 1 > TOLD_CHARS:
+        ws.pop()
+    return ' '.join(ws)
+
+class Told:
+
+    def __init__(self, opt):
+        self.opt = opt
+        self.got, self.at = ([], 0)
+        self.making = self.new = None
+
+    def take(self, names, part, more):
+        if part != 0 and part != self.at:
+            self.got, self.at = ([], 0)
+            return False
+        if part == 0:
+            self.got = []
+        self.got += names[:max(0, TOLD_MOST - len(self.got))]
+        self.at = part + 1
+        if not more:
+            self.making, self.got, self.at = (self._make(self.got), [], 0)
+        return True
+
+    def order(self, names):
+        return heapq.nsmallest(self.opt['first'], names, key=lambda x: hashlib.sha256(x.lower().encode()).digest())
+
+    def _make(self, names):
+        T, had = (Table((), self.opt['most'], self.opt['least']), {})
+        for i, x in enumerate(names):
+            x = typeable(x)
+            if x and x.lower() not in had:
+                had[x.lower()] = x
+                T.add(x)
+            if i % TOLD_STEP == TOLD_STEP - 1:
+                yield
+        if not T.size:
+            return None
+        return People(T, self.opt['most'], self.opt['ahead'], self.opt['rare'], self.order(had.values()), self.opt.get('form', FORM))
+
+    def idle(self):
+        if self.making is None:
+            return False
+        try:
+            next(self.making)
+        except StopIteration as x:
+            self.making, self.new = (None, (x.value,))
+        return True
+
+    def next(self):
+        new, self.new = (self.new, None)
+        return new
+
+def told(value):
+    names, opt = setting(value)
+    return Told(opt) if [x.strip().lower() for x in names] == [APP] else None

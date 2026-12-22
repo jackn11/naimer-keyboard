@@ -11,6 +11,8 @@ final class Engine {
     var onHandOff: (() -> Void)?
     var modelUp: Bool { decoder.isReady }
     var handState: String { decoder.handState?.rawValue ?? "" }
+    var takesNames: Bool { decoder.takesNames }
+    func giveNames(_ names: [String]) { decoder.giveNames(names) }
     private let typist: Typist
     private var tap: KeyTap?
     private let watch = FieldWatch()
@@ -2131,6 +2133,18 @@ final class Engine {
         if let a = frontApp, !AboveText.allowed(a, never: focus.neverRead) { return .passwordManager }
         return AuthGuard.why(secureInput: IsSecureEventInputEnabled(), locked: lockedSeen, authWindow: watch.authUp,
                              secureField: focus.secureField)
+    }
+
+    var mayAsk: Bool {
+        guard tap?.isRunning == true, authReason() == nil, !passwordLine, !Self.sessionLocked() else { return false }
+        func since(_ types: [CGEventType]) -> TimeInterval {
+            types.map { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) }.min() ?? 0
+        }
+        guard let any = CGEventType(rawValue: ~0),
+              ContactNames.quiet(sinceKey: since([.keyDown]), sinceClick: since([.leftMouseDown, .rightMouseDown, .otherMouseDown]),
+                                 sinceAny: since([any]), inWord: typist.isComposing && typist.typed.last != " ") else { return false }
+        let terminal = frontPid <= 0 || frontApp.map(FieldWatch.terminals.contains) == true
+        return !PasswordTTY.waiting(under: terminal ? nil : frontPid)
     }
 
     private func dropRunInSecureField() {

@@ -284,6 +284,7 @@ class Engine:
     people = None
     hosts = None
     emails = None
+    told = None
     fill = False
     mine = 0
     block = ()
@@ -459,6 +460,11 @@ class Engine:
 
     def line(self, app, kind=None, sites=None):
         self.app = app
+        new = self.told.next() if self.told is not None else None
+        if new is not None or (self.people is not None and self.people.left()):
+            self.front = None
+        if new is not None:
+            self.put_lists(new[0])
         if self.people is not None:
             self.people.line()
         self._hear(app)
@@ -477,6 +483,14 @@ class Engine:
         want, have = (s[0] if s is not None else None, self.cur if self.using else None)
         if want is not have or (want is not None and self.live.fr is not want):
             self.front = None
+
+    def put_lists(self, names):
+        lists = [x for x in (names, self.hosts, self.emails) if x is not None]
+        if len(lists) > 1:
+            from homerow.sentence import hosts as HS
+            self.people = HS.Lists(*lists)
+        else:
+            self.people = lists[0] if lists else None
 
     def _at(self, app, kind=None):
         if not self.places:
@@ -756,6 +770,8 @@ class Engine:
         if f is not None and f():
             return True
         if P is not None and P.idle(self, False):
+            return True
+        if self.told is not None and self.told.idle():
             return True
         return self._reply_idle()
 
@@ -1209,16 +1225,14 @@ def open_engine():
     e.off = OFF
     e.cap, e.spelled = (cap, spelled)
     _give_back(e, recs, rids, stand, half)
+    if os.environ.get('HOMEROW_SENT_CONTACTS', '').strip():
+        from homerow.sentence import contacts as CT
+        e.told = _part('contacts', CT.told, os.environ['HOMEROW_SENT_CONTACTS'].strip())
     if os.environ.get('HOMEROW_SENT_HOSTS', '').strip() not in ('', '0'):
         from homerow.sentence import hosts as HS
         domains = [d for d in (_part('domains', HS.listed, p) for p in _files('HOMEROW_DOMAINS')) if d is not None]
         e.hosts = _part('hosts', HS.load, os.environ['HOMEROW_SENT_HOSTS'], domains)
-    lists = [x for x in (e.people, e.hosts, e.emails) if x is not None]
-    if len(lists) > 1:
-        from homerow.sentence import hosts as HS
-        e.people = HS.Lists(*lists)
-    elif lists:
-        e.people = lists[0]
+    e.put_lists(None)
     e.given = given
     e.lines_given = len(recs)
     e.reply_live = rlive and reply is not None

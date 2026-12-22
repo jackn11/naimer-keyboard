@@ -31,7 +31,8 @@ if CommandLine.arguments.count >= 3 && CommandLine.arguments[1] == "--decoder-pr
     becomeDecoder(Array(CommandLine.arguments.dropFirst(2)))
 }
 
-let commands: Set<String> = ["--toggle", "--on", "--off", "--status", "--quit", "--permission", "--request-access", "--hand"]
+let commands: Set<String> = ["--toggle", "--on", "--off", "--status", "--quit", "--permission", "--request-access", "--hand",
+                             "--contacts", "--request-contacts"]
 let args = Array(CommandLine.arguments.dropFirst())
 
 func runCommand(_ cmd: String) -> Int32 {
@@ -51,7 +52,7 @@ func runCommand(_ cmd: String) -> Int32 {
         break
     }
     if cmd == "--quit" { print("off"); return 0 }
-    if cmd == "--hand" { print(""); return 0 }
+    if cmd == "--hand" || cmd == "--contacts" || cmd == "--request-contacts" { print(""); return 0 }
     let want = cmd == "--toggle" ? "--on" : cmd
     if let a = deliver(want, for: max(0.2, deadline.timeIntervalSinceNow)) { print(a); return 0 }
     if want == "--on" && handOff(want) { print("on"); return 0 }

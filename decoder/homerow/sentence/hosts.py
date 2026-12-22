@@ -146,6 +146,9 @@ class Hosts(CT.People):
     def cut(self, k):
         return [k[:i] for i in range(len(k) - 1, 0, -1) if k[i:i + 1] == AFTER]
 
+    def left(self):
+        return False
+
     def count(self, J):
         self.n['site_words'] += 1
         self.n['site_lines'] += not self.have
@@ -176,6 +179,9 @@ class Lists:
         for x in self.lists:
             w = x.paused(e, w)
         return w
+
+    def left(self):
+        return any((x.left() for x in self.lists))
 
     def report(self):
         out = {}

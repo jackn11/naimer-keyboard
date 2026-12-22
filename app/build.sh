@@ -18,7 +18,7 @@ swiftc -O -swift-version 5 -target arm64-apple-macos14.0 -module-name NaimerKeyb
   -framework Cocoa -framework Carbon -framework ApplicationServices -o "$APP/Contents/MacOS/Naimer Keyboard"
 sed -e "s/@VERSION@/$VERSION/g" Info.plist > "$APP/Contents/Info.plist"
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
-codesign --force --options runtime --sign "$IDENTITY" --identifier com.jacknaimer.naimer-keyboard "$APP"
+codesign --force --options runtime --entitlements entitlements.plist --sign "$IDENTITY" --identifier com.jacknaimer.naimer-keyboard "$APP"
 codesign --verify --strict "$APP"
 (cd build && ditto -c -k --keepParent "Naimer Keyboard.app" naimer-keyboard-app.zip)
 echo "built build/naimer-keyboard-app.zip"

@@ -1063,6 +1063,12 @@ def sites(s):
     global _sites
     _sites = s
 
+def takes_names():
+    return getattr(_open(), 'told', None) is not None
+
+def names(xs, part=0, more=False):
+    return _open().told.take(xs, part, more)
+
 def _app_is(context_app):
     global _app
     _app = context_app
