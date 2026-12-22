@@ -229,7 +229,10 @@ final class ContactNames {
         mutating func on(app: String?, now: TimeInterval, sinceKey: TimeInterval, off: TimeInterval?) {
             if off.map({ $0 >= away }) ?? true { open = [] }
             front(app)
-            if sinceKey < there { keyIn = self.app }
+            if sinceKey < there {
+                keyIn = self.app
+                if let off, sinceKey < off { open.insert(self.app) }
+            }
             keyAt = max(keyAt, now - sinceKey)
         }
 

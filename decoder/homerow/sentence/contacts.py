@@ -246,6 +246,11 @@ class People:
     def stands(self, live, J):
         return live.fr is J.fr and (live.states.get(J.key) if J.key else live.root) is J.S0
 
+    def leave(self, live, J, done):
+        self.J = None
+        if self.ONLY is None and J.i < len(done) and (J.S1 is not None) and (live.fr is J.fr) and (live._k(done[:J.i]) == J.key):
+            self.lost.append(J)
+
     def put(self, live, J, S, after=()):
         ok = live.goes_on(getattr(live, 'pinned', ''))
         got = []
@@ -294,7 +299,7 @@ class People:
         if J is not None and self.on is None:
             J.still(done)
             if not self.stands(live, J):
-                self.J = None
+                self.leave(live, J, done)
             elif k[:J.i] != J.key:
                 self.J = None
                 if n > J.i and J.S1 is not None:
@@ -381,6 +386,7 @@ class People:
             return False
         self.J = None
         if not self.put(live, J, J.S1):
+            J.S0.no = {**(J.S0.no or {}), J.names: getattr(live, 'pinned', '')}
             return False
         self.on = J
         self.count(J)
@@ -414,6 +420,8 @@ class People:
             if S0 is None or not S0.pool or S0.own is not None:
                 continue
             names = self.have + tuple(new)
+            if S0.no and names in S0.no and getattr(live, 'pinned', '').startswith(S0.no[names]):
+                continue
             J = Read(i, key, S0, live.fr, names, {k for x in new for y in x.split() for k in [keys_of(y)] if k}, len(self.have))
             J.gen = named(live, S0, *self.text(live, names, w, S0))
             return J
@@ -460,7 +468,10 @@ class People:
         codes, done, sep, cur = self.at
         J = self.J
         if J is not None and (not self.stands(live, J)):
-            J = self.J = None
+            self.leave(live, J, done)
+            if self.lost:
+                return False
+            J = None
         if J is None or not (J.i < len(done) and self.fits(done[J.i][1], J.keys)):
             J = self.J = self.plan(live, done, cur)
         if J is None:

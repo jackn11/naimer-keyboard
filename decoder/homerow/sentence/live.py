@@ -14,12 +14,12 @@ WAITING = None
 KEEP_SCORES = False
 
 class State:
-    __slots__ = ('pool', 'cache', 'LP', 'tails', 'result', 'disp', 'steps', 'rows', 'voc', 'closed', 'own', 'on', 'after', 'spaced', 'other')
+    __slots__ = ('pool', 'cache', 'LP', 'tails', 'result', 'disp', 'steps', 'rows', 'voc', 'closed', 'own', 'on', 'after', 'spaced', 'other', 'no')
 
     def __init__(self, pool, cache, LP, tails, result=None, disp=None, steps=0, rows=0, voc=None, closed=None, own=None):
         self.pool, self.cache, self.LP, self.tails, self.result = (pool, cache, LP, tails, result)
         self.disp, self.steps, self.rows, self.voc, self.closed = (disp, steps, rows, voc, closed)
-        self.own, self.on, self.after, self.spaced, self.other = (own, None, None, False, None)
+        self.own, self.on, self.after, self.spaced, self.other, self.no = (own, None, None, False, None, None)
 
 def _copy(h):
     return SD.Hyp(h.b, h.text, h.lang, h.keys, h.row, h.path, h.cols, h.word, h.node, h.end, h.ub, h.at, h.ws)
@@ -577,6 +577,14 @@ class Live(SD.Search):
         if self._want is not None:
             self._plan(self._want)
 
+    def _list_from(self, S, key):
+        names = S.cache.names
+        for j in range(len(key) if names else 0):
+            T = self.states.get(key[:j]) if j else self.root
+            if T is not None and (T.cache.names is names or T.cache.names == names):
+                return j
+        return len(key) if names else 0
+
     def _look_back(self):
         B, L = (self.back, self._line)
         if B is None or L is None:
@@ -591,7 +599,7 @@ class Live(SD.Search):
         S = self.states.get(key)
         if S is None:
             return False
-        B.want(S, key, self.pick(S, sep), pinned, over)
+        B.want(S, key, self.pick(S, sep), max(pinned, self._list_from(S, key)), over)
         if B.step():
             return True
         f = B.found()

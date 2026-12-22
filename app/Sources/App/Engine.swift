@@ -471,7 +471,8 @@ final class Engine {
         let ws = NSWorkspace.shared
         frontApp = ws.frontmostApplication?.bundleIdentifier
         frontPid = ws.frontmostApplication?.processIdentifier ?? 0
-        moment.on(app: frontApp, now: ProcessInfo.processInfo.systemUptime, sinceKey: Self.since([.keyDown]), off: offFor < 0 ? nil : offFor)
+        moment.on(app: frontApp, now: ProcessInfo.processInfo.systemUptime, sinceKey: Self.since([.keyDown]),
+                  off: offSince.map { ProcessInfo.processInfo.systemUptime - $0 })
         barFocus = BarFocus()
         barFocus.front(frontPid, now: ProcessInfo.processInfo.systemUptime)
         appObserver = ws.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification,
