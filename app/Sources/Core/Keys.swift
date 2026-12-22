@@ -261,6 +261,10 @@ extension KeyMap {
     }
 }
 
+extension KeyMap {
+    func single(_ code: UInt16) -> Bool { home[code].map { columns[$0]?.count == 1 } ?? true }
+}
+
 extension Keys {
     static var map = chosen()
 

@@ -5,6 +5,7 @@ import hashlib
 import heapq
 import math
 import re
+import time
 import unicodedata
 import mlx.core as mx
 from homerow.sentence import rows as R, search as SD
@@ -158,7 +159,9 @@ def named(live, S, ids, pre=None):
     L = SD.Line([], 0, live)
     L.pools, L.active = ({0: pool}, [])
     live.settle(cache, [L])
-    mx.eval(LP, cache.pk, cache.pv, cache.k, cache.v, cache.mask, *(voc[1:] if voc is not None else ()))
+    if cache.apart:
+        cache.share(len(ids))
+    mx.eval(LP, cache.nk or (), cache.nv or (), cache.pk, cache.pv, cache.k, cache.v, cache.mask, *(voc[1:] if voc is not None else ()))
     T = State(pool, cache, LP, tails, S.result, None, S.steps, S.rows, voc, S.closed)
     T.spaced = S.spaced
     return T
@@ -181,6 +184,7 @@ class Read:
 class People:
     HEAD = HEAD
     ONLY = None
+    SHARE = True
 
     def __init__(self, table, most=MOST, ahead=AHEAD, rare=RARE, first=(), form=FORM):
         self.T, self.most, self.near, self.rare, self.first, self.lead = (table, most, ahead, rare, tuple(first), LEADS.get(form))
@@ -190,6 +194,7 @@ class People:
     def line(self):
         self.have = ()
         self.stood = []
+        self.lost = []
         self.J = self.on = None
         self.at = self.old = None
         self.pre = {}
@@ -266,16 +271,20 @@ class People:
         live, self.at, self.old, ok = (e.live, None, None, self.ok(e))
         if not ok:
             self.J = None
-            if not self.left():
+            if not self.left() and (not self.lost):
                 self.on = None
                 return
         ws = words_of_keys(codes)
         done, (sep, cur) = ([w for w in ws[:-1] if w != ('', [])], ws[-1])
         n, N, J = (len(done), self.on, self.J)
+        k = live._k(done)
         if N is not None:
             self.on = None
             if (live.states.get(N.key) if N.key else live.root) is not N.S1:
                 pass
+            elif k[:N.i] != N.key and n == N.i and cur and self.fits(cur, N.keys):
+                self.put(live, N, N.S0)
+                self.lost = [N]
             elif n > N.i and self.fits(done[N.i][1], N.keys):
                 self.stay(N, done[N.i][1])
             elif n == N.i and cur and self.fits(cur, N.keys):
@@ -286,12 +295,18 @@ class People:
             J.still(done)
             if not self.stands(live, J):
                 self.J = None
+            elif k[:J.i] != J.key:
+                self.J = None
+                if n > J.i and J.S1 is not None:
+                    self.lost.append(J)
             elif n < J.i or (n > J.i and (not self.fits(done[J.i][1], J.keys))):
                 self.J = None
             elif n > J.i and len(J.after) == n - J.i:
                 self.J = None
                 self.join(live, J, done)
-        self.gone(live, done)
+        self.gone(live, done, cur)
+        if self.lost:
+            self.back(live, done, cur)
         if ok:
             self.at = (list(codes), done, sep, cur)
 
@@ -305,18 +320,46 @@ class People:
         self.stay(J, done[J.i][1])
         return True
 
-    def gone(self, live, done):
+    def gone(self, live, done, cur=()):
         k, back = (live._k(done), False)
         while self.stood:
             J = self.stood[-1]
             if k[:len(J.key)] == J.key and len(done) > J.i and self.fits(done[J.i][1], J.keys):
                 break
             self.stood.pop()
+            if k[:len(J.key)] != J.key:
+                self.lost.insert(0, J)
             if (live.states.get(J.key) if J.key else live.root) is J.S1:
                 back = self.put(live, J, J.S0) or back
         if back:
             self.J = self.on = None
         self.have = self.stood[-1].kept if self.stood else ()
+        self.lost = [J for J in self.lost if self.fits(done[J.i][1] if J.i < len(done) else cur if J.i == len(done) else (), J.keys)]
+
+    def back(self, live, done, cur):
+        until, yields = (None if live.limit is None else time.monotonic() + live.limit, live.yields)
+        live.yields = False
+        try:
+            while self.lost:
+                J, over = (self.lost[0], self.lost[0].i < len(done))
+                w, S0 = (done[J.i][1] if over else cur, live.state(done[:J.i], until))
+                if live.short:
+                    return
+                del self.lost[0]
+                if not S0.pool or S0.own is not None:
+                    continue
+                names = self.have + tuple((x for x in J.names[J.had:] if x not in self.have))
+                N = Read(J.i, live._k(done[:J.i]), S0, live.fr, names, J.keys, len(self.have))
+                N.gen = named(live, S0, *self.text(live, names, w, S0))
+                while self.step(live, N, done):
+                    pass
+                if self.put(live, N, N.S1):
+                    if over:
+                        self.stay(N, w)
+                    else:
+                        self.on = N
+        finally:
+            live.yields = yields
 
     def open(self, live, done, cur):
         if cur is not None and live._seen is not None:
@@ -399,7 +442,7 @@ class People:
         P = self.pre.get((other, up))
         if P is None or P[2] is not live.fr or P[3] != live.fr.P:
             C = Cache.after(live.w, live.fr)
-            C.lines, C.head = (other, self.HEAD)
+            C.lines, C.head, C.apart = (other, self.HEAD, self.SHARE)
             start = [x for _, p in other for x in p]
             if self.first:
                 start += enc(self.HEAD + JOIN.join(dict.fromkeys((self.form(x, w) for x in self.first))))
@@ -411,7 +454,7 @@ class People:
         return (enc((JOIN if self.lead is None else TAIL) + own) + end, P[:2])
 
     def idle(self, e, first):
-        if self.at is None or self.on is not None:
+        if self.at is None or self.on is not None or self.lost:
             return False
         live = e.live
         codes, done, sep, cur = self.at
@@ -475,6 +518,7 @@ class People:
         if self.stuck:
             return False
         self.gone(live, done)
+        self.lost = []
         if self.J is not None:
             self.J.still(done)
         same = lambda a, b: (a.i, a.names) == (b.i, b.names)
@@ -507,7 +551,7 @@ class People:
 
     def moves(self, live):
         what = lambda P: [(J.i, J.names) for J in P.stood] if P is not None else []
-        return self.on is None and what(self.there(live)) == what(self)
+        return self.on is None and (not self.lost) and (what(self.there(live)) == what(self))
 
     def moved(self, e, codes):
         stood, pre = (self.twin.stood, self.twin.pre) if self.stood else ([], {})

@@ -112,6 +112,7 @@ class Table:
 class Hosts(CT.People):
     HEAD = 'Sites: '
     ONLY = 0
+    SHARE = False
 
     def __init__(self, before=None, public=(), most=MOST, ahead=AHEAD, first=FIRST):
         self.before, self.told, self.nfirst, self.public = (dict(before or {}), {}, first, list(public))

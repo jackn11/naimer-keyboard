@@ -13,8 +13,8 @@
 
 macOS asks whether Naimer Keyboard may access your contacts. The question comes by itself once the keyboard is on and its model has loaded, never in the middle of a line you are typing:
 
-- **After an install** (with Install Naimer Keyboard or in Terminal): soon after you turned on Naimer Keyboard in the Accessibility list.
-- **After an update** from version 1.0.20 or earlier, which installs by itself: a few seconds after you are back at your Mac and the pointer rests; if you have begun typing by then, a few seconds after you switch to another app, or about ten seconds after you press Return.
+- **After an install** (with Install Naimer Keyboard or in Terminal): soon after you turned on Naimer Keyboard in the Accessibility list; if you typed your Mac password there, once you go to another app.
+- **After an update** from version 1.0.20 or earlier, which installs by itself: a few seconds after you are back at your Mac and the pointer rests; if you have begun typing by then, a few seconds after you switch to another app, or after five minutes without a key in the same one, and not where a line is unfinished (Return ends a line).
 
 What each answer does:
 

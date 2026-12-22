@@ -10,7 +10,7 @@ protocol NameBook: AnyObject {
 }
 
 final class ContactNames {
-    enum Access: Equatable { case notAsked, notAllowed, allowed }
+    enum Access: Equatable { case notAsked, notAllowed, restricted, allowed }
 
     struct Entry: Equatable {
         var given = "", family = "", nickname = ""
@@ -28,7 +28,7 @@ final class ContactNames {
     private let book: NameBook
     private let isOn: () -> Bool
     private let wasAnswered: () -> Bool
-    private let noteAnswered: () -> Void
+    private let noteAnswered: (Bool) -> Void
     private let give: ([String]) -> Void
     var onEvent: ((StaticString, [(String, Double)]) -> Void)?
     var clock: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
@@ -45,7 +45,7 @@ final class ContactNames {
     private var changed: (first: TimeInterval, last: TimeInterval)?
     private var turn = 0
 
-    init(book: NameBook, isOn: @escaping () -> Bool, wasAnswered: @escaping () -> Bool, noteAnswered: @escaping () -> Void,
+    init(book: NameBook, isOn: @escaping () -> Bool, wasAnswered: @escaping () -> Bool, noteAnswered: @escaping (Bool) -> Void,
          give: @escaping ([String]) -> Void) {
         self.book = book
         self.isOn = isOn
@@ -63,7 +63,7 @@ final class ContactNames {
         case .notAsked:
             takeAway()
             if !asking, !asked, !wasAnswered(), quiet() { ask() }
-        case .notAllowed:
+        case .notAllowed, .restricted:
             takeAway()
         case .allowed:
             let due = names == nil || failed ? now - triedAt >= Self.retryAfter
@@ -86,7 +86,11 @@ final class ContactNames {
 
     private func now(_ a: Access) {
         access = a
-        if a != .notAsked && !wasAnswered() { noteAnswered() }
+        switch a {
+        case .allowed, .notAllowed: if !wasAnswered() { noteAnswered(true) }
+        case .restricted: if wasAnswered() { noteAnswered(false) }
+        case .notAsked: break
+        }
     }
 
     func request() -> Bool {
@@ -99,7 +103,7 @@ final class ContactNames {
         guard isOn() else { return .off }
         switch book.access {
         case .notAsked: return .notAsked
-        case .notAllowed: return .notAllowed
+        case .notAllowed, .restricted: return .notAllowed
         case .allowed: return names?.isEmpty == true ? .empty : .read
         }
     }
@@ -115,8 +119,8 @@ final class ContactNames {
                 guard let self else { return }
                 self.asking = false
                 self.now(a)
-                if a == .notAsked { self.onEvent?("contacts-not-answered", []) }
-                else { self.onEvent?("contacts-answered", [("allowed", a == .allowed ? 1 : 0)]) }
+                if a == .allowed || a == .notAllowed { self.onEvent?("contacts-answered", [("allowed", a == .allowed ? 1 : 0)]) }
+                else { self.onEvent?("contacts-not-answered", []) }
             }
         }
     }
@@ -211,43 +215,67 @@ final class ContactNames {
         }
     }
 
-    static let still: TimeInterval = 3, pause: TimeInterval = 10, rest: TimeInterval = 1, there: TimeInterval = 60
+    static let still: TimeInterval = 3, rest: TimeInterval = 1, there: TimeInterval = 60, away: TimeInterval = 300
 
     struct Moment {
-        private(set) var keyAt: TimeInterval
+        private(set) var keyAt = -TimeInterval.infinity
         private(set) var keyIn: String?
         private(set) var open = Set<String>()
-        private(set) var app: String
+        private(set) var app = ""
+        private var inWord = false, listed = false
 
-        init(app: String?, now: TimeInterval, sinceKey: TimeInterval) {
-            self.app = app ?? ""
-            keyAt = now - sinceKey
-            if sinceKey < there {
-                keyIn = self.app
-                open = [self.app]
-            }
+        init() {}
+
+        mutating func on(app: String?, now: TimeInterval, sinceKey: TimeInterval, off: TimeInterval?) {
+            if off.map({ $0 >= away }) ?? true { open = [] }
+            front(app)
+            if sinceKey < there { keyIn = self.app }
+            keyAt = max(keyAt, now - sinceKey)
         }
 
-        mutating func front(_ app: String?) { self.app = app ?? "" }
+        mutating func front(_ app: String?) {
+            self.app = app ?? ""
+            wordEnds()
+        }
 
-        mutating func key(_ code: UInt16, _ m: Modifiers, at now: TimeInterval) {
+        mutating func key(_ k: KeyInput, sure: Bool, panel: Bool, at now: TimeInterval) {
             keyAt = now
+            guard !panel else { return }
             keyIn = app
-            if code == Keys.returnKey || code == Keys.keypadEnter {
-                if m.contains(.shift) || m.contains(.option) { open.insert(app) } else { open.remove(app) }
-            } else if m.contains(.command) || m.contains(.control) {
-                if code == 9 { open.insert(app) }
-            } else if code != 53 && code != 48 && (!m.contains(.function) || Self.inText.contains(code)) {
+            let m = k.modifiers, command = m.contains(.command) || m.contains(.control)
+            switch k.keyCode {
+            case Keys.returnKey, Keys.keypadEnter:
+                if m.contains(.shift) || m.contains(.option) || !command && listed { open.insert(app) } else { open.remove(app) }
+                wordEnds()
+            case Keys.escape, 48:
+                wordEnds()
+            case 9 where command:
+                open.insert(app)
+            case _ where command || m.contains(.function) && !Self.inText.contains(k.keyCode):
+                break
+            case Keys.space:
+                open.insert(app)
+                wordEnds()
+            default:
+                if let c = k.character, !inWord {
+                    inWord = true
+                    listed = sure && (c == "@" || c == "#" || c == ":" || c == "/" && !open.contains(app))
+                }
                 open.insert(app)
             }
         }
         private static let inText: Set<UInt16> = [117, 115, 116, 119, 121, 123, 124, 125, 126]
 
+        private mutating func wordEnds() {
+            inWord = false
+            listed = false
+        }
+
         func quiet(_ now: TimeInterval, composing: Bool, sinceOwn: TimeInterval, sinceKey: TimeInterval, sinceClick: TimeInterval,
                    sinceAny: TimeInterval) -> Bool {
-            !composing && !open.contains(app)
-                && min(now - keyAt, sinceOwn, sinceKey) >= (keyIn == app ? pause : still)
-                && sinceClick >= still && sinceAny >= rest && sinceAny <= there
+            let key = min(now - keyAt, sinceKey)
+            return !composing && !open.contains(app) && key >= (keyIn == app ? away : still)
+                && min(sinceOwn, sinceClick) >= still && sinceAny >= rest && sinceAny <= there
         }
     }
 }

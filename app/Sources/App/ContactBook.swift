@@ -12,7 +12,8 @@ final class ContactBook: NameBook {
         switch CNContactStore.authorizationStatus(for: .contacts) {
         case .notDetermined: return .notAsked
         case .authorized: return .allowed
-        default: return .notAllowed
+        case .denied: return .notAllowed
+        default: return .restricted
         }
     }
 

@@ -13,7 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let d = UserDefaults.standard
         let c = ContactNames(book: ContactBook(), isOn: { d.object(forKey: "contacts") == nil || d.bool(forKey: "contacts") },
                              wasAnswered: { d.bool(forKey: "contactsAnswered") },
-                             noteAnswered: { d.set(true, forKey: "contactsAnswered"); d.removeObject(forKey: "contactsAsked") },
+                             noteAnswered: { d.set($0, forKey: "contactsAnswered"); d.removeObject(forKey: "contactsAsked") },
                              give: { [weak self] in self?.engine?.giveNames($0) })
         c.onEvent = { Log.event($0, $1) }
         return c

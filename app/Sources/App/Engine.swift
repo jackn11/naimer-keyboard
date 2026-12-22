@@ -471,7 +471,7 @@ final class Engine {
         let ws = NSWorkspace.shared
         frontApp = ws.frontmostApplication?.bundleIdentifier
         frontPid = ws.frontmostApplication?.processIdentifier ?? 0
-        moment = .init(app: frontApp, now: ProcessInfo.processInfo.systemUptime, sinceKey: Self.since([.keyDown]))
+        moment.on(app: frontApp, now: ProcessInfo.processInfo.systemUptime, sinceKey: Self.since([.keyDown]), off: offFor < 0 ? nil : offFor)
         barFocus = BarFocus()
         barFocus.front(frontPid, now: ProcessInfo.processInfo.systemUptime)
         appObserver = ws.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification,
@@ -696,7 +696,9 @@ final class Engine {
             alone.held(Keys.space, at: k.time)
             return a
         }
-        moment.key(k.keyCode, layout.input(keyCode: k.keyCode, flags: k.flags).modifiers, at: ProcessInfo.processInfo.systemUptime)
+        if !k.isRepeat { keyInPanel = false }
+        let forMoment = layout.input(keyCode: k.keyCode, flags: k.flags), sure = HandAlone.map(alone.now).single(k.keyCode)
+        defer { moment.key(forMoment, sure: sure, panel: keyInPanel, at: ProcessInfo.processInfo.systemUptime) }
         markBefore = markAt
         markAt = nil
         if !(k.keyCode == Keys.forwardDelete && typist.settings.forwardDeleteNext) { typist.dropLatePick(.key) }
@@ -1130,6 +1132,7 @@ final class Engine {
         let inPanel = field.on && field.spotlight
         defer { if inPanel && !(field.on && field.spotlight) { flushCounts() } }
         let (window, spotlight) = watch.frontWindowAndSpotlight(coming: field.panelComing)
+        keyInPanel = spotlight
         if watch.authUp { return authPass(.window) }
         if barText.on, let o = watch.frontOwner, o != frontPid {
             barTextLeave()
@@ -2139,15 +2142,17 @@ final class Engine {
     }
 
     var mayAsk: Bool {
-        guard let tap, tap.isRunning, authReason() == nil, !passwordLine, !Self.sessionLocked(), let any = CGEventType(rawValue: ~0),
+        guard let tap, tap.isRunning, !passwordLine, let any = CGEventType(rawValue: ~0),
               moment.quiet(ProcessInfo.processInfo.systemUptime, composing: typist.isComposing, sinceOwn: tap.sinceOwn,
                            sinceKey: Self.since([.keyDown]),
                            sinceClick: Self.since([.leftMouseDown, .rightMouseDown, .otherMouseDown]),
                            sinceAny: Self.since([any])) else { return false }
+        guard !frontNow().panel, authReason() == nil, !Self.sessionLocked() else { return false }
         let terminal = frontPid <= 0 || frontApp.map(FieldWatch.terminals.contains) == true
         return !PasswordTTY.waiting(under: terminal ? nil : frontPid)
     }
-    private var moment = ContactNames.Moment(app: nil, now: 0, sinceKey: .infinity)
+    private var moment = ContactNames.Moment()
+    private var keyInPanel = false
 
     private static func since(_ types: [CGEventType]) -> TimeInterval {
         var least = TimeInterval.infinity
