@@ -1038,7 +1038,8 @@ def slip_table(S, R, here, scale, cscale, spell):
             stay = _part('slips caught', SY.Stay)
             if stay is not None:
                 cscale, scale = (stay.cover, 1.0)
-        tab = SCT.CtxTab(T, scale=cscale, KEY0=R.KEY0, KNOWN=S.KNOWN, SP=S.SP, timing=gaps is not None and (os.environ['HOMEROW_SENT_SLIPCTX_TIMING'].strip() != 'space' or 'space'), gaps=gaps, which=which, spaces=spaces, stay=stay, sc=os.environ.get('HOMEROW_SENT_SLIPCTX_SC', '').strip() not in ('', '0'), ctx=C)
+        order = _part('close keys', SCT.Order) if gaps is None and (not hand) and (os.environ.get('HOMEROW_SENT_SMASH', '').strip() not in ('', '0')) else None
+        tab = SCT.CtxTab(T, scale=cscale, KEY0=R.KEY0, KNOWN=S.KNOWN, SP=S.SP, timing=gaps is not None and (os.environ['HOMEROW_SENT_SLIPCTX_TIMING'].strip() != 'space' or 'space'), gaps=gaps, which=which, spaces=spaces, stay=stay, sc=os.environ.get('HOMEROW_SENT_SLIPCTX_SC', '').strip() not in ('', '0'), ctx=C, order=order)
         tab.space_scale = scale
     else:
         tab = ST.Tab(T, scale=scale, KEY0=R.KEY0, KNOWN=S.KNOWN, SP=S.SP)
@@ -1173,7 +1174,7 @@ def open_engine():
     cscale = float(os.environ.get('HOMEROW_SENT_SLIPCTX') or 0)
     S.TAB = slip_table(S, R, here, scale, cscale, spell)
     limit = os.environ.get('HOMEROW_SENT_LIMIT', '0.12')
-    live = line_class(L)(w, tok, memory=mem, beam=int(os.environ.get('HOMEROW_SENT_BEAM') or 4), inner=int(os.environ.get('HOMEROW_SENT_INNER') or 16), delta=float(os.environ.get('HOMEROW_SENT_DELTA') or 8.0), slip=slip, rho=float(os.environ.get('HOMEROW_SENT_RHO') or 0.8), cut=float(os.environ.get('HOMEROW_SENT_CUT') or 'inf'), apart=os.environ.get('HOMEROW_SENT_APART', '').strip() not in ('', '0'), lam=float(os.environ.get('HOMEROW_SENT_LAM') or 1.0), limit=float(limit) if limit.strip() else None)
+    live = line_class(L)(w, tok, memory=mem, beam=int(os.environ.get('HOMEROW_SENT_BEAM') or 4), inner=int(os.environ.get('HOMEROW_SENT_INNER') or 16), close=int(os.environ.get('HOMEROW_SENT_INNER_CLOSE') or 0), delta=float(os.environ.get('HOMEROW_SENT_DELTA') or 8.0), slip=slip, rho=float(os.environ.get('HOMEROW_SENT_RHO') or 0.8), cut=float(os.environ.get('HOMEROW_SENT_CUT') or 'inf'), apart=os.environ.get('HOMEROW_SENT_APART', '').strip() not in ('', '0'), lam=float(os.environ.get('HOMEROW_SENT_LAM') or 1.0), limit=float(limit) if limit.strip() else None)
     from homerow.sentence import union as UN
     live.union = None
     live.union_make = (lambda: _part('hand tables', UN.setup, live, here, scale, cscale, spell)) if UN.can_setup(here, scale, cscale) else None

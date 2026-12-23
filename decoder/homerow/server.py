@@ -386,6 +386,7 @@ def context_window(context, n):
     return context[i:]
 
 class Request:
+    gaps = None
 
     def __init__(self, req, recent):
         typed = req['typed']
@@ -450,6 +451,56 @@ def caps_positions(caps, typed):
     out = sorted({i for i in caps if 0 <= i < len(typed) and typed[i] in HOME_KEYS})
     return out or None
 
+class Presses:
+    TOGETHER, MOST = (0.03, 10)
+
+    def __init__(self, run=None):
+        self.run, self.keys, self.gaps, self.t, self.fast = (run, '', [], None, 0)
+        self.at, self.off = (0, None)
+
+    @staticmethod
+    def _fit(a, b):
+        p = next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
+        a, b = (a[p:][::-1], b[p:][::-1])
+        return (p, next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b))))
+
+    def beside(self, req, new=True):
+        typed, run, t, off = (req.get(k) for k in ('typed', 'run', 'key_t', 'run_offset'))
+        if not isinstance(typed, str) or run is None or (not new and run != self.run):
+            return None
+        if run != self.run:
+            self.__init__(run)
+        number = lambda x, least: isinstance(x, (int, float)) and (not isinstance(x, bool)) and (x >= least)
+        t, off = (float(t) if number(t, 1e-09) else None, int(off) if number(off, 0) else None)
+        at = self.at if off is None or self.off is None else min(max(0, self.at + off - self.off), len(self.keys))
+        old = self.keys[at:]
+        fresh = typed[:-1] == old
+        if not fresh and t is not None and (t != self.t):
+            fresh = old.startswith(typed) or 1 + sum(self._fit(old, typed[:-1])) >= sum(self._fit(old, typed))
+        fresh = fresh and new and (typed != '')
+        body = typed[:-1] if fresh else typed
+        if not old.startswith(body) and self.keys.endswith(body):
+            at = len(self.keys) - len(body)
+            old = body
+        p, n = self._fit(old, body)
+        gaps = self.gaps[at:at + p] + [None] * (len(body) - p - n) + self.gaps[len(self.gaps) - n:len(self.gaps) if n else 0]
+        if n and p + n < max(len(old), len(body)):
+            gaps[-n] = None
+        if not new:
+            return gaps
+        if fresh:
+            after = n or p == len(old) == len(body)
+            gap = t - self.t if after and t is not None and (self.t is not None) and (t >= self.t) else None
+            self.fast = self.fast + 1 if gap is not None and gap < self.TOGETHER else 0
+            gaps.append(gap)
+        short = len(typed) < len(old) and old.startswith(typed)
+        self.keys, self.gaps, self.at, self.off = (self.keys[:at] + typed, self.gaps[:at] + gaps, at, off)
+        if fresh or short:
+            self.t = None if short else t
+        if self.fast >= self.MOST:
+            self.gaps[-self.fast:] = [None] * self.fast
+        return self.gaps[at:]
+
 def _params(fn):
     return frozenset((p.name for p in inspect.signature(fn).parameters.values() if p.kind in (p.POSITIONAL_OR_KEYWORD, p.KEYWORD_ONLY)))
 
@@ -457,6 +508,7 @@ class Decoder:
     line = None
     off = 0
     seen = None
+    presses = gaps = None
 
     def __init__(self, name):
         self.name = name
@@ -471,6 +523,8 @@ class Decoder:
         self.alt_params = _params(self.alt) if self.alt is not None else frozenset()
         self.takes_fixed = 'fixed' in self.dec_params
         self.takes_live = 'live' in self.dec_params
+        if 'gaps' in self.dec_params:
+            self.presses = Presses()
         self._recent = None
         self.shade = None
         self.last = None
@@ -529,6 +583,8 @@ class Decoder:
         r = Request(req, self.recent(req.get('recent')))
         if 'caps' not in self.dec_params:
             r.caps = None
+        if self.gaps is not None and any((g is not None for g in self.gaps)):
+            r.gaps = self.gaps[:len(r.typed)]
         return r
 
     def learn(self, text, corrected, ended=True):
@@ -562,6 +618,8 @@ class Decoder:
             kw['context_app'] = r.context_app
         if r.key_t is not None and 'key_t' in params:
             kw['key_t'] = r.key_t
+        if r.gaps is not None and 'gaps' in params:
+            kw['gaps'] = list(r.gaps)
         if r.caps is not None and 'caps' in params:
             kw['caps'] = list(r.caps)
         if r.against is not None and 'against' in params:
@@ -589,6 +647,8 @@ class Decoder:
             return (r.typed, r.fixed, '', kw)
         framed = {i: c for i, c in enumerate(window)}
         framed.update(((i + len(window), v) for i, v in fixed.items()))
+        if 'gaps' in kw:
+            kw['gaps'] = [None] * len(window) + kw['gaps']
         if 'caps' in kw:
             kw['caps'] = [i + len(window) for i in kw['caps']]
         if 'against' in kw:
@@ -837,7 +897,10 @@ def respond(dec, req, finals=None, t0=None):
     if whole is None or op not in ('decode', 'alternatives', 'run_next') or (not isinstance(req.get('typed'), str)):
         return _respond(dec, req)
     dec.sites(req)
+    line = getattr(dec, 'presses', None)
+    gaps = None if line is None else line.beside(req, op == 'decode')
     q, n, rest = whole(req)
+    dec.gaps = gaps if gaps is None else gaps[n:]
     out, done = _respond(dec, q)
     if n:
         dec.seen, out = ((q, out), dict(out))
@@ -1087,6 +1150,8 @@ def serve(dec, proto, fd=0, finals=None):
         for i, req in enumerate(reqs):
             if req.get('op') == 'decode' and i < last_decode and (not str(req.get('typed', '')).endswith('\n')):
                 dec.sites(req)
+                if getattr(dec, 'presses', None) is not None:
+                    dec.presses.beside(req)
                 reply = {'id': req.get('id'), 'skipped': True}
             elif req.get('op') == 'bad':
                 reply = {'id': None, 'error': 'BadRequest'}

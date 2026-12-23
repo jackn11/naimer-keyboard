@@ -192,17 +192,18 @@ class Track:
         if len(done) + (1 if ws[-1][1] else 0) != len(sp):
             return
         shown = self.text.split()
-        last = live.states.get(LV._key(done)) if done else None
+        key = getattr(live, '_k', None) or LV._key
+        last = live.states.get(key(done)) if done else None
         kept = sum((1 for a in self.att.values() if a.S0 is not None))
         for q in new:
             a = self.att[q]
             if not a.finished or q >= len(done) or kept >= KEEP:
                 continue
             kept += 1
-            S = live.states.get(LV._key(done[:q + 1]))
+            S = live.states.get(key(done[:q + 1]))
             a.beam = readings(S, q) or None if S is not None else None
             a.last = set(readings(last, q)) if last is not None else set()
-            a.S0 = live.states.get(LV._key(done[:q])) if q else live.root
+            a.S0 = live.states.get(key(done[:q])) if q else live.root
             a.words, a.at = (done, q)
             a.shown = shown[q].lower() if q < len(shown) else None
 

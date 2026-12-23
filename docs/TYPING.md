@@ -4,6 +4,7 @@
 - Caps Lock works as on any Mac: under it each word is read as it would be without it, slips included, and comes out in capitals.
 - Backspace deletes one character, as on any Mac, with one exception while you type: in a browser's address bar or in Spotlight, when the rest has been filled in for you, one Backspace takes away the filled-in part and the last letter you typed. In an address bar the Mac takes away only the filled-in part.
 - To type a letter exactly, you can also hold its home-row key for a moment (`d` for d).
+- With the ten keys, two keys of a word may land almost together. When they are less than 40 milliseconds apart they are also read the other way round, and two keys next to each other also as only one of them; the likelier word is shown.
 - Press both Shift keys again for the reading after that. To go back, keep the Shift key you pressed first down and tap the other one twice quickly. A reading you picked this way stays until you pick again.
 - To change an earlier word, **hold both Shift keys and type that word's keys again**: it changes to its next reading when you let go, or at Space or Return. Escape, before that, leaves it as it was. It reaches back about 400 characters.
 - The keyboard is on after every login unless you last switched it off. Switch it with the **N** in the menu bar (**On**, **Off**), a double tap of the right Option key, or `naimer-keyboard on` and `naimer-keyboard off`.

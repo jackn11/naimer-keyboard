@@ -444,6 +444,11 @@ class Line:
         self.pools = {0: [Hyp(0.0, '', 0.0, 0.0, row, (), ())]}
         self.again = False
 
+    def places(self):
+        o, t = (self.o, self.taus)
+        near = getattr(o, 'close', 0) > o.inner and t and (self.b < len(t)) and (t[self.b] is not None)
+        return o.close if near else o.inner
+
     def hyps(self):
         return [h for p in self.pools.values() for h in p] + self.active
 
@@ -531,7 +536,7 @@ class Line:
         return [np.repeat(np.array([a[0].row for a in asks]), n), cat(0), cat(2) + b, cat(3) + b, cat(4) + b, np.repeat(np.arange(len(asks)), n), cat(1)]
 
     def choose(self, asks, fin, unf):
-        o, S, B = (self.o, self.o.T.S, self.b + 1)
+        o, S, B, inner = (self.o, self.o.T.S, self.b + 1, self.places())
         ends = {a[4] for a in asks} | {B}
         bar = {e: self.bar(e) for e in ends}
         have = {(e, p.text): p.b for e in ends for p in self.pools.get(e) or []}
@@ -559,7 +564,7 @@ class Line:
                 h, w, _, _, e = asks[i]
                 if he < top.setdefault(e, he) - o.cut:
                     continue
-                if nu[e] >= (o.inner if e == B else 2 * o.few) or ub <= bar[e]:
+                if nu[e] >= (inner if e == B else 2 * o.few) or ub <= bar[e]:
                     continue
                 z = (e, h.text + S[t])
                 if part.get(z, 0) >= o.same:
@@ -601,9 +606,10 @@ class Line:
 
 class Search:
 
-    def __init__(self, tok, V, lam=1.0, beam=4, inner=16, rho=0.8, delta=8.0, same=1, slip=SLIP, side=8, settle=6, joined=True, few=4, retry=16.0, cut=INF, apart=False):
+    def __init__(self, tok, V, lam=1.0, beam=4, inner=16, rho=0.8, delta=8.0, same=1, slip=SLIP, side=8, settle=6, joined=True, few=4, retry=16.0, cut=INF, apart=False, close=0):
         self.tok = tok
         self.lam, self.beam, self.inner, self.rho, self.delta, self.same, self.slip, self.side, self.every = (lam, beam, inner, rho, delta, same, slip, side, settle)
+        self.close = close
         self.cut = cut
         self.apart = apart
         self.T = self.voc = Tokens(tok, V)

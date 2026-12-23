@@ -495,7 +495,7 @@ def topk_rows(z, k):
         ix = mx.take_along_axis(ix, mx.argsort(-mx.take_along_axis(z, ix, axis=1), axis=1), axis=1)
     return (mx.take_along_axis(z, ix, axis=1), ix)
 
-def look(o, LP, flats, xs=False):
+def look(o, LP, flats, xs=False, places=0):
     n = [len(f[0]) for f in flats]
     M, G = (max(n), len(flats))
     if M == 0:
@@ -509,7 +509,7 @@ def look(o, LP, flats, xs=False):
     idx, big = (up[:2].astype(mx.int32), up[2:])
     x = LP[idx[0], idx[1]]
     z = big + o.lam * x
-    kf, ku = (min(2 * o.beam, M), min(int(1.5 * o.inner) * (o.beam if o.apart else 1), M))
+    kf, ku = (min(2 * o.beam, M), min(int(1.5 * max(o.inner, places)) * (o.beam if o.apart else 1), M))
     fv, fi = topk_rows(z[0], kf)
     uv, ui = topk_rows(z[1], ku)
     fl = mx.concatenate([fv, mx.take_along_axis(x, fi, axis=1), uv, mx.take_along_axis(z[2], ui, axis=1), mx.take_along_axis(x, ui, axis=1)], axis=1)

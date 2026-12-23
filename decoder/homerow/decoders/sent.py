@@ -48,6 +48,7 @@ _sc_t = None
 _sc_done = None
 _sc_in = False
 _sc_idle = False
+_gaps = None
 _po = None
 _po_due = False
 _po_wait = []
@@ -464,6 +465,25 @@ def _line_taus(r, keys=None, nonempty=False):
         return [x for x in out if x]
     return out[1:] if L[:1] in (' ', '\n') else out
 
+def _close(typed):
+    SD_ = sys.modules.get('homerow.sentence.search')
+    if not _gaps or SD_ is None or getattr(SD_.TAB, 'order', None) is None:
+        return {}
+    from homerow.sentence.slipctxtab import close_ms
+    ms = {i: close_ms(g) for i, g in enumerate(_gaps[:len(typed)]) if i and typed[i] in HOME_KEYS and (typed[i - 1] in HOME_KEYS)}
+    return {i: x for i, x in ms.items() if x is not None}
+
+def _close_slip(r, s, keys, meant):
+    near = getattr(r, 'line_near', None)
+    if not near:
+        return False
+    close = lambda i: 0 < i < len(keys) and len(r.rt.L) - s - i in near
+    if len(keys) == len(meant):
+        i = next((i for i, (a, b) in enumerate(zip(keys, meant)) if a != b), 0) + 1
+        return close(i) and keys[i - 1:i + 1] == meant[i - 1:i + 1][::-1]
+    beside = lambda i: close(i) and abs(_COL.get(keys[i - 1], 99) - _COL.get(keys[i], -99)) == 1
+    return len(keys) == len(meant) + 1 and any((keys[:i] + keys[i + 1:] == meant and (beside(i) or beside(i + 1)) for i in range(len(keys))))
+
 def _slips():
     global _sc
     if _sc is None:
@@ -592,8 +612,9 @@ def _posteriors(r, js):
         return out
     done = [w for w in LV.words_of_keys(r.full)[:-1] if w != ('', [])]
     shown = r.rt.text.split()
+    key = getattr(live, '_k', None) or LV._key
     for j in js:
-        S = live.states.get(LV._key(done[:j + 1])) if j < len(done) else None
+        S = live.states.get(key(done[:j + 1])) if j < len(done) else None
         if S is None or not S.pool or j >= len(shown):
             continue
         x, top = (shown[j].lower(), max((h.b for h in S.pool)))
@@ -633,6 +654,8 @@ def _online_words(P, r, final=False):
             if _apostrophes_left_out(keys, shown[j]):
                 continue
             sl = SP.slip_of(keys, meant, P.rule) if keys != meant else None
+            if sl is not None and _close_slip(r, s, keys, meant):
+                continue
             got.append((SP.letters_sym(meant), sl, post.get(j, 0.0) * P.w['kept'] if sl else 0.0, SP.pre_letters(L, s) if P.rule == 'ctx' else None, tz[j] if tz is not None and j < len(tz) and (len(tz[j]) == e - s) else None))
         _po_wait.extend(got)
         _po_due = True
@@ -670,6 +693,8 @@ def _online_line(P, r, out):
                     for j in range(getattr(T, 'po_kept', 0), len(sp)):
                         k, m = (T.L[sp[j][0]:sp[j][1]], encode(shown[j].lower()))
                         sl = SP.slip_of(k, m, P.rule) if k != m and (not _apostrophes_left_out(k, shown[j])) else None
+                        if sl is not None and _close_slip(r, sp[j][0], k, m):
+                            sl = None
                         if sl is not None:
                             labels.append((sl, P.w['kept'] * sure.get(j, 1.0), k, m, None))
                 kept = len(sp)
@@ -745,6 +770,8 @@ class Run:
         self.ag = ()
         self.lead = 0
         self.counted = 0
+        self.near, self.kept = ({}, {})
+        self.line_near = {}
         self.full = None
         self.kind, self.again = (None, False)
         self.ready_for = None
@@ -766,6 +793,7 @@ class Run:
             at = _spot(self.typed, self.shown, n)
             if at is not None:
                 cut, part = at
+                self.kept.update({len(self.keys) + i: ms for i, ms in self.near.items() if i < cut - part})
                 self.keys += self.codes[:cut - part] + [self._key(c) for c in standing(self.shown[n - part:n], self.E.known)]
                 self.text = context
                 return
@@ -777,6 +805,7 @@ class Run:
         self.counted = min(self.counted, n)
         if _leads(self.E) and (self.at is None or not context.startswith(self.text)):
             self.keys = [self._key(c) for c in standing(context, self.E.known)]
+            self.kept = {}
             self.text, self.lead = (context, len(context))
             return
         st = standing(self.text, self.E.known)
@@ -789,6 +818,7 @@ class Run:
             i += 1
         rest = standing(context[n:], self.E.known)
         self.keys = self.keys[:i] + [self._key(c) for c in rest]
+        self.kept = {p: ms for p, ms in self.kept.items() if p < i}
         self.text = context
 
     def _key(self, c):
@@ -851,6 +881,8 @@ def _start(run, recent, kind):
     lv = getattr(_engine, 'live', None)
     if lv is not None and hasattr(lv, 'set_against'):
         lv.set_against([], [])
+    if lv is not None and getattr(lv, 'taus', None) is not None:
+        lv.taus = None
     _run = (run, Run(_engine))
     _run[1].kind = kind
     if hasattr(_engine, 'line'):
@@ -916,8 +948,8 @@ def _read(typed, fixed, context, caps, recent, run, kind=None, enter=False):
     if a is None:
         return None
     r, codes = a
-    ag = tuple(_against or ())
-    if typed == r.typed and codes == r.codes and (r.at == r.text) and (not r.again) and (ag == r.ag):
+    ag, near = (tuple(_against or ()), _close(typed))
+    if typed == r.typed and codes == r.codes and (r.at == r.text) and (not r.again) and (ag == r.ag) and (near == r.near):
         return r.shown
     again, r.again = (r.again, False)
     if not getattr(r, 'marked', False):
@@ -926,13 +958,25 @@ def _read(typed, fixed, context, caps, recent, run, kind=None, enter=False):
     lv = getattr(_engine, 'live', None)
     if lv is not None and hasattr(lv, 'set_against'):
         lv.set_against([(len(lk) + s, len(lk) + e, t) for s, e, t in _against or ()], list(lk) + list(codes))
+    n, was = (len(codes), list(lk))
+    r.line_near = {**{j + len(lk) - p + n: ms for p, ms in r.kept.items() if p >= j}, **{n - i: ms for i, ms in near.items()}}
+    if r.line_near:
+        lv.close_keys(was + list(codes), r.line_near)
+    elif getattr(lv, 'taus', None) is not None and (not _ctx_timing()):
+        lv.taus = None
     if not enter and (not again) and hasattr(_engine, 'late'):
         _engine.late(lk, lt, codes)
-    if lv is not None and (getattr(lv, 'taus', None) is not None or _ctx_timing()):
-        lv.taus = _line_taus(r, list(lk) + list(codes)) if _ctx_timing() else None
-    text = _engine.read(lk, lt, codes)
+    if lv is not None and _ctx_timing():
+        lv.taus = _line_taus(r, list(lk) + list(codes))
+    try:
+        text = _engine.read(lk, lt, codes)
+    finally:
+        if r.line_near:
+            lv.near = None
     if j:
         r.keys[j:] = lk
+    if r.kept and lk != was:
+        r.kept = {}
     if text is None:
         return None
     r.two = r.two or len(words(text)) != len(words(typed))
@@ -953,7 +997,7 @@ def _read(typed, fixed, context, caps, recent, run, kind=None, enter=False):
             _po_stop(e)
     if caps:
         text = _capitals(typed, text, caps)
-    r.typed, r.codes, r.shown, r.at, r.ag = (typed, codes, text, r.text, ag)
+    r.typed, r.codes, r.shown, r.at, r.ag, r.near = (typed, codes, text, r.text, ag, near)
     return text
 
 def _capitals(typed, text, caps):
@@ -1008,10 +1052,10 @@ def _anew_after_error(fn):
     return read
 
 @_anew_after_error
-def decode(typed, fixed=None, slips=False, live=False, recent=None, exact_shift=None, run=None, context='', context_kind=None, context_app=None, caps=None, split=False, key_t=None, mark_slips=False, against=None, hands=None, pause_line=False, pause_shown=False):
-    global _sc_t, _sc_idle, _sc_done, _sc_in, _against, _hands, _pause_line
+def decode(typed, fixed=None, slips=False, live=False, recent=None, exact_shift=None, run=None, context='', context_kind=None, context_app=None, caps=None, split=False, key_t=None, mark_slips=False, against=None, hands=None, pause_line=False, pause_shown=False, gaps=None):
+    global _sc_t, _sc_idle, _sc_done, _sc_in, _against, _hands, _pause_line, _gaps
     _sc_in = True
-    _against = against
+    _against, _gaps = (against, gaps)
     _hands = hands or None
     _pause_line = pause_line is True
     lv = getattr(_engine, 'live', None)
@@ -1102,9 +1146,9 @@ def _decode(typed, fixed, slips, live, recent, exact_shift, run, context, contex
     return typed
 
 @_anew_after_error
-def alternatives(typed, start, end, n=6, fixed=None, slips=False, live=False, recent=None, exact_shift=None, run=None, context='', context_kind=None, context_app=None, caps=None, mark_slips=False, against=None, hands=None):
-    global _against, _hands
-    _against = against
+def alternatives(typed, start, end, n=6, fixed=None, slips=False, live=False, recent=None, exact_shift=None, run=None, context='', context_kind=None, context_app=None, caps=None, mark_slips=False, against=None, hands=None, gaps=None):
+    global _against, _hands, _gaps
+    _against, _gaps = (against, gaps)
     _hands = hands or None
     _marks(mark_slips)
     out = []
@@ -1132,9 +1176,9 @@ def alternatives(typed, start, end, n=6, fixed=None, slips=False, live=False, re
     return out[:n]
 
 @_anew_after_error
-def next_lines(typed, shown, fixed=None, slips=False, live=False, recent=None, exact_shift=None, run=None, context='', context_kind=None, context_app=None, caps=None, split=False, mark_slips=False, against=None, hands=None):
-    global _against, _hands
-    _against = against
+def next_lines(typed, shown, fixed=None, slips=False, live=False, recent=None, exact_shift=None, run=None, context='', context_kind=None, context_app=None, caps=None, split=False, mark_slips=False, against=None, hands=None, gaps=None):
+    global _against, _hands, _gaps
+    _against, _gaps = (against, gaps)
     _hands = hands or None
     _marks(mark_slips)
     if not typed or not ours(context_kind, exact_shift):

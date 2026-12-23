@@ -1,4 +1,5 @@
-# The decoder's slip readings with the slip model by context in place of the table's rates by column.
+# The decoder's slip readings with the slip model by context in place of the table's rates by column. Two keys that land
+# less than 40 ms apart are read as public typists' were at that gap (sliporder.json): swapped, or one of them too many.
 import bisect
 import json
 import math
@@ -72,6 +73,68 @@ class Gaps:
             b = self.after[k[2]][k[3]] if k[2] < 4 else ONE
             r = self.memo[k] = tuple((x * y for x, y in zip(a, b)))
         return r
+APART = 40
+TOGETHER = 30
+SMASH_MAX, SMASH_READINGS, SMASH_LEAST = (6, 150, 1e-08)
+
+def close_ms(gap):
+    return int(gap * 1000.0) if gap is not None and 0.0 <= gap * 1000.0 < APART else None
+
+def line_gaps(codes, by, K0, seps):
+    n = len(codes)
+    ends = [p for p, t in enumerate(codes) if t in seps] + [n]
+    starts, out = ([0] + [p + 1 for p in ends[:-1]], [None] * len(ends))
+    for d, ms in by.items():
+        p = n - d
+        if 0 < p < n and all((K0 <= t < K0 + 20 for t in codes[p - 1:p + 1])):
+            w = bisect.bisect_right(starts, p) - 1
+            out[w] = out[w] or [None] * (ends[w] - starts[w])
+            out[w][p - starts[w]] = ms
+    return [w and tuple(w) for w in (out if ends[0] else out[1:])]
+
+def orders(m):
+    out = set()
+    for i in range(m):
+        for j in range(m):
+            if abs(i - j) > 1:
+                a, b = (list(range(m)), list(range(m)))
+                a.insert(j, a.pop(i))
+                b[i], b[j] = (b[j], b[i])
+                out |= {tuple(a), tuple(b)}
+    return [(o, [(y, x) for a, x in enumerate(o) for y in o[a + 1:] if x > y]) for o in sorted(out)]
+ORDERS = {m: orders(m) for m in range(3, SMASH_MAX + 1)}
+
+class Order:
+    LIES = ('next', 'hand', 'other')
+
+    def __init__(self, path=None):
+        path = path or os.path.join(SC.HERE, 'sliporder.json')
+        with open(path, encoding='utf-8') as f:
+            d = json.load(f)
+        self.under = [float(x) for x in d['under_ms']]
+        n = len(self.under) + 1
+        row = lambda k, name: [float(x) for x in d[k][name]]
+        a, b = ([row(k, x) for k in self.LIES] for x in ('in_order', 'swapped'))
+        e, places = ([row('next', x) for x in ('extra_after', 'extra_before')], float(d['next']['places']))
+        if self.under != sorted(set(self.under)) or self.under[0] <= 0 or self.under[-1] != APART or any((len(r) != n for r in a + b + e)):
+            raise ValueError('%s: its steps do not go up to %d ms' % (path, APART))
+        if not all((1 <= x < math.inf for r in a for x in r)) or not places >= 1 or any((not 0 <= x < math.inf for r in b + e for x in r)):
+            raise ValueError('%s: not counts' % path)
+        self.swapped = [[y / x for x, y in zip(*r)] for r in zip(a, b)]
+        self.after, self.before = ([x / places * sum(a[0]) / y for x, y in zip(r, a[0])] for r in e)
+        if not all((x < 1.0 for r in self.swapped + [self.after, self.before] for x in r)):
+            raise ValueError('%s: a slip as likely as none' % path)
+        self.id = zlib.crc32(json.dumps([self.under, a, b, e, places]).encode())
+
+    @staticmethod
+    def lie(a, b):
+        return 0 if abs(a - b) == 1 else 1 if (a < 5) == (b < 5) else 2
+
+    def step(self, ms):
+        return next((len(self.under) - i for i, u in enumerate(self.under) if ms < u), 0)
+
+    def swap(self, a, b, ms):
+        return self.swapped[self.lie(a, b)][self.step(ms)] if a != b else 0.0
 
 class WhichKey:
 
@@ -184,7 +247,7 @@ def load(path=None):
 class CtxTab(ST.Tab):
     ctxd = True
 
-    def __init__(self, T, ctx=None, scale=1.0, timing=True, sc=False, gaps=None, which=None, spaces=None, stay=None, **kw):
+    def __init__(self, T, ctx=None, scale=1.0, timing=True, sc=False, gaps=None, which=None, spaces=None, stay=None, order=None, **kw):
         super().__init__(T, scale=scale, **kw)
         self.C = ctx if ctx is not None else load()
         self.timing, self.sc = (bool(timing), bool(sc))
@@ -225,6 +288,9 @@ class CtxTab(ST.Tab):
         self.stay = stay if C.rel is None else None
         if self.stay is not None:
             self._version += ' y%08x' % stay.id
+        self.order = order if C.rel is None and (not self.timing) else None
+        if self.order is not None:
+            self._version += ' o%08x' % order.id
 
     def id_at(self, s):
         return '%s ctx-%s x%g far%d sc%d' % (self.T.get('version', '?'), self.C.version, s, int(self.far), int(self.sc))
@@ -446,10 +512,11 @@ class CtxTab(ST.Tab):
                 out[k] = out.get(k, 0.0) + p
         return out
 
-    def _one(self, it, pre=None, tau=None):
+    def _one(self, it, pre=None, tau=None, smash=True):
         K0 = self.KEY0
         it = bytes(it)
         n, s = (len(it), self.scale)
+        O = self.order if tau is not None and len(tau) == len(it) else None
         kid, B, L, padded, F = self._setup(it, pre, tau)
         PS = self._places(B, L, padded, n)
         rp = self._rp
@@ -501,7 +568,14 @@ class CtxTab(ST.Tab):
                     q *= Y[7][min(ym, n - 2 - i)]
                 if P is not None:
                     q *= pf('7%d' % nxt, cx[i])
-                add(it[:i] + bytes([it[i + 1], it[i]]) + it[i + 2:], s * q)
+                q *= s
+                if O is not None and tau[i + 1] is not None:
+                    c, d = (O.swap(b, nxt, tau[i + 1]), (it[i + 1] - K0) % 2)
+                    if d == sh:
+                        q = max(q, c)
+                    else:
+                        add(it[:i] + bytes([it[i + 1] + sh - d, it[i] + d - sh]) + it[i + 2:], c)
+                add(it[:i] + bytes([it[i + 1], it[i]]) + it[i + 2:], q)
             if n > 1:
                 nm = n - 1
                 prev = kid[i - 1] if i else -1
@@ -530,7 +604,17 @@ class CtxTab(ST.Tab):
                     q *= Y[int(kc[0])][min(ym, n - 1 - i)]
                 if P is not None and kc is not None:
                     q *= pf(kc, cx[i])
-                add(it[:i] + it[i + 1:], s * q)
+                q *= s
+                if O is not None:
+                    if tau[i] is not None and abs(prev - b) == 1:
+                        q = max(q, O.after[O.step(tau[i])])
+                    if nxt >= 0 and tau[i + 1] is not None and (abs(nxt - b) == 1):
+                        c, d = (O.before[O.step(tau[i + 1])], (it[i + 1] - K0) % 2)
+                        if sh and (not d):
+                            add(it[:i] + bytes([it[i + 1] + 1]) + it[i + 2:], c)
+                        else:
+                            q = max(q, c)
+                add(it[:i] + it[i + 1:], q)
         nm, NPL_ = (n + 1, len(places))
         terms = [None] * (nm * NPL_)
         for j in range(nm):
@@ -571,7 +655,35 @@ class CtxTab(ST.Tab):
                 if kid[0] >= 0 and K0 <= c[0] < self.KNOWN:
                     c[0] += (it[0] - K0) % 2
                 add(bytes(c) + it[n - m:], rr)
+        if O is not None and smash:
+            for code, p in self._smashes(it, kid, tau).items():
+                add(code, p)
         out.pop(it, None)
+        return out
+
+    def _smashes(self, it, kid, tau):
+        n, K0, O, got = (len(it), self.KEY0, self.order, [])
+        two = [(i, O.swap(kid[i], kid[i + 1], tau[i + 1])) for i in range(n - 1) if tau[i + 1] is not None]
+        for x, (i, c) in enumerate(two):
+            got += [(c * d, [*range(i), i + 1, i, *range(i + 2, j), j + 1, j, *range(j + 2, n)]) for j, d in two[x + 1:] if j > i + 1]
+        j = 0
+        while j < n:
+            k, t = (j, [0])
+            while k + 1 < n and tau[k + 1] is not None and (tau[k + 1] < TOGETHER):
+                k += 1
+                t.append(t[-1] + tau[k])
+            if 3 <= len(t) <= SMASH_MAX:
+                w = [[O.swap(kid[j + a], kid[j + b], t[b] - t[a]) if a < b else 0.0 for b in range(len(t))] for a in range(len(t))]
+                for o, turned in ORDERS[len(t)]:
+                    c = 1.0
+                    for a, b in turned:
+                        c *= w[a][b]
+                    got.append((c, [*range(j), *(j + a for a in o), *range(k + 1, n)]))
+            j = k + 1
+        out = {}
+        for c, o in sorted((x for x in got if x[0] >= SMASH_LEAST), key=lambda x: -x[0])[:SMASH_READINGS]:
+            code = bytes((v if kid[a] < 0 else K0 + 2 * kid[o[a]] + (v - K0) % 2 for a, v in enumerate(it)))
+            out[code] = out.get(code, 0.0) + c
         return out
 
     def readings(self, it, slip=None, maxslip=None, exact=False, pre=None, tau=None):
@@ -602,7 +714,7 @@ class CtxTab(ST.Tab):
         n = len(it)
         if self.scale <= 0 or (slip is not None and slip.get('rate', 1) <= 0) or (not 3 <= n <= 14):
             return []
-        one = self._one(it, pre, tau)
+        one = self._one(it, pre, tau, smash=False)
         best = {}
         l2 = math.log(self.second)
         for k, (code, p) in enumerate(one.items(), 1):
@@ -622,6 +734,8 @@ class CtxTab(ST.Tab):
                 if best.get(code2, -1e+30) < c:
                     best[code2] = c
         best.pop(it, None)
+        if self.order is not None and tau is not None and (len(tau) == n):
+            one.update(self._smashes(it, self._kid(it), tau))
         for code in one:
             best.pop(code, None)
         return list(best.items())
