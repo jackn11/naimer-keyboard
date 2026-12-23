@@ -321,6 +321,18 @@ class People:
         if ok:
             self.at = (list(codes), done, sep, cur)
 
+    def again(self, e, codes):
+        *ws, cur = words_of_keys(codes)
+        ws = [w for _, w in (*(w for w in ws if w != ('', [])), cur)]
+        here = [J for J in (*self.stood, *self.lost, self.on) if J is not None]
+        if self.ONLY is not None or (here and (not any((J.i < len(ws) and ws[J.i] and self.fits(ws[J.i], J.keys) for J in here)))):
+            return
+        now, e.now = (e.now, None)
+        try:
+            self.key(e, codes)
+        finally:
+            e.now = now
+
     def join(self, live, J, done, stays=None):
         if not self.put(live, J, J.S1, J.after, stays):
             return False

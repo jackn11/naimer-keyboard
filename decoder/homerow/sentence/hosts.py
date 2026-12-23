@@ -170,6 +170,10 @@ class Lists:
         for x in self.lists:
             x.key(e, codes)
 
+    def again(self, e, codes):
+        for x in self.lists:
+            x.again(e, codes)
+
     def seen(self, e, codes):
         return any((x.seen(e, codes) for x in self.lists))
 

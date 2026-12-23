@@ -313,8 +313,12 @@ class Live(SD.Search):
         return k
 
     def close_keys(self, codes, near):
+        self.near, self.taus = (near, Live.gaps_at(codes, near))
+
+    @staticmethod
+    def gaps_at(codes, near):
         from homerow.sentence.slipctxtab import line_gaps
-        self.near, self.taus = (near, line_gaps(codes, near, R.KEY0, (SP, NL)))
+        return line_gaps(codes, near, R.KEY0, (SP, NL))
 
     def _list(self, S0, i, sep):
         return self.sites if self.address and i == 0 and (not sep) and (S0 is self.root) and (getattr(self, 'hk', None) is None) else None

@@ -976,7 +976,8 @@ def _read(typed, fixed, context, caps, recent, run, kind=None, enter=False):
     if j:
         r.keys[j:] = lk
     if r.kept and lk != was:
-        r.kept = {}
+        d, q = (len(lk) - len(was), j + 1)
+        r.kept = {p + d: ms for p, ms in r.kept.items() if p >= q and p + d >= q and (lk[p + d - q:] == was[p - q:])}
     if text is None:
         return None
     r.two = r.two or len(words(text)) != len(words(typed))

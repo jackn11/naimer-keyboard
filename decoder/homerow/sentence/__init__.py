@@ -396,13 +396,15 @@ class Engine:
         self.now = None
         if self.front is None or not hasattr(self.live, 'beside') or self.lt:
             return
-        self.now = (keys, text, codes)
+        self.now, self.near = ((keys, text, codes), getattr(self.live, 'near', None))
         F, P = (self._late(), self.people)
         if P is not None:
             P.key(self, keys + codes)
         if F is None or (P is not None and (not P.moves(self.live))):
             return
         k = self._keys_there(F)
+        if self.near is not None:
+            self.live.close_keys(k + codes, self.near)
         ok = self.live.move(F, k + codes, self.live.goes_on(self._standing(text)))
         if ok:
             keys[:] = k
@@ -415,6 +417,8 @@ class Engine:
                 self.above_late += 1
         elif ok is None:
             self.there = None
+        if not ok and self.near is not None:
+            self.live.close_keys(keys + codes, self.near)
 
     def _late(self):
         if self.reply_live:
@@ -461,7 +465,14 @@ class Engine:
         if F is None:
             return False
         codes = self._keys_there(F) + self.now[2]
-        return self.live.beside(F, codes) or (self.people is not None and self.people.carry(self, codes))
+        there = lambda: self.live.beside(F, codes) or (self.people is not None and self.people.carry(self, codes))
+        if self.near is None:
+            return there()
+        taus, self.live.taus = (self.live.taus, self.live.gaps_at(codes, self.near))
+        try:
+            return there()
+        finally:
+            self.live.taus = taus
 
     def line(self, app, kind=None, sites=None):
         self.app = app
@@ -712,6 +723,10 @@ class Engine:
             shown = self._led(text, self.live.keys(keys + codes))
         if not shown.startswith(text):
             keys[:] = self._chars(text)
+            if self.people is not None and (not getattr(self.live, 'joined', False)):
+                if getattr(self.live, 'near', None) is not None:
+                    self.live.close_keys(keys + codes, self.live.near)
+                self.people.again(self, keys + codes)
             shown = self._led(text, self.live.keys(keys + codes))
         return shown[len(text):] if shown.startswith(text) else None
 
