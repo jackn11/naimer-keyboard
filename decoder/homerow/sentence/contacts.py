@@ -251,14 +251,15 @@ class People:
         if self.ONLY is None and J.i < len(done) and (J.S1 is not None) and (live.fr is J.fr) and (live._k(done[:J.i]) == J.key):
             self.lost.append(J)
 
-    def put(self, live, J, S, after=()):
-        ok = live.goes_on(getattr(live, 'pinned', ''))
-        got = []
+    def put(self, live, J, S, after=(), stays=None):
+        text = getattr(live, 'pinned', '')
+        ok, got = (live.goes_on(text if stays is None else stays), [])
         for T in (S, *after):
             pool = [h for h in T.pool if ok(h.text)]
             if not pool:
                 return False
             got.append((T, pool))
+            ok = live.goes_on(text)
         for T, pool in got:
             T.pool = pool
         k, n = (J.key, len(J.key))
@@ -282,11 +283,16 @@ class People:
         ws = words_of_keys(codes)
         done, (sep, cur) = ([w for w in ws[:-1] if w != ('', [])], ws[-1])
         n, N, J = (len(done), self.on, self.J)
-        k = live._k(done)
+        k, stays = (live._k(done), None)
+        if self.ONLY is None and e.now is not None and (self.left() or self.lost or (J is not None and J.S1 is not None and (n > J.i))):
+            stays = e._standing(e.now[1])
+            if self.left() or not stays.startswith(live.pinned):
+                live.pin(stays)
         if N is not None:
             self.on = None
             if (live.states.get(N.key) if N.key else live.root) is not N.S1:
-                pass
+                if self.ONLY is None and k[:N.i] == N.key:
+                    self.lost.append(N)
             elif k[:N.i] != N.key and n == N.i and cur and self.fits(cur, N.keys):
                 self.put(live, N, N.S0)
                 self.lost = [N]
@@ -308,15 +314,15 @@ class People:
                 self.J = None
             elif n > J.i and len(J.after) == n - J.i:
                 self.J = None
-                self.join(live, J, done)
+                self.join(live, J, done, stays)
         self.gone(live, done, cur)
         if self.lost:
-            self.back(live, done, cur)
+            self.back(live, done, cur, stays)
         if ok:
             self.at = (list(codes), done, sep, cur)
 
-    def join(self, live, J, done):
-        if not self.put(live, J, J.S1, J.after):
+    def join(self, live, J, done, stays=None):
+        if not self.put(live, J, J.S1, J.after, stays):
             return False
         k = live._k(done)
         for m, S in enumerate(J.after):
@@ -329,10 +335,13 @@ class People:
         k, back = (live._k(done), False)
         while self.stood:
             J = self.stood[-1]
-            if k[:len(J.key)] == J.key and len(done) > J.i and self.fits(done[J.i][1], J.keys):
-                break
+            same = k[:len(J.key)] == J.key
+            if same and len(done) > J.i and self.fits(done[J.i][1], J.keys):
+                if self.ONLY is not None or self.on is not None or self.holds(live, J, k):
+                    break
+                same = False
             self.stood.pop()
-            if k[:len(J.key)] != J.key:
+            if not same:
                 self.lost.insert(0, J)
             if (live.states.get(J.key) if J.key else live.root) is J.S1:
                 back = self.put(live, J, J.S0) or back
@@ -341,7 +350,18 @@ class People:
         self.have = self.stood[-1].kept if self.stood else ()
         self.lost = [J for J in self.lost if self.fits(done[J.i][1] if J.i < len(done) else cur if J.i == len(done) else (), J.keys)]
 
-    def back(self, live, done, cur):
+    def holds(self, live, J, k):
+        for n in range(len(k), len(J.key), -1):
+            S = live.states.get(k[:n])
+            if S is not None:
+                a, b = (S.cache.names, J.S1.cache.names)
+                if a is b or not a:
+                    return a is b
+                m = len(live.tok.encode(getattr(live.fr, 'who', ''), add_special_tokens=False).ids)
+                return a[:len(b) - m] == b[:len(b) - m]
+        return (live.states.get(J.key) if J.key else live.root) is J.S1
+
+    def back(self, live, done, cur, stays=None):
         until, yields = (None if live.limit is None else time.monotonic() + live.limit, live.yields)
         live.yields = False
         try:
@@ -358,7 +378,7 @@ class People:
                 N.gen = named(live, S0, *self.text(live, names, w, S0))
                 while self.step(live, N, done):
                     pass
-                if self.put(live, N, N.S1):
+                if self.put(live, N, N.S1, (), stays):
                     if over:
                         self.stay(N, w)
                     else:
